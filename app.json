@@ -32,6 +32,12 @@
           "image": "./assets/images/splash-icon.png",
           "imageWidth": 76
         }
+      ],
+      [
+        "expo-audio",
+        {
+          "microphonePermission": "Izinkan aplikasi mengakses mikrofon untuk mengirim pesan suara (voice note) antara Client dan Admin Fotocopy Online."
+        }
       ]
     ],
     "experiments": {
