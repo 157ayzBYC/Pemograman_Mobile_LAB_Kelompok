@@ -1,16 +1,4 @@
-/*
-==================================================
-TABLE OF CONTENTS
-1.1 IMPORTS SECTION
-1.2 EXPORT DEFAULT FUNCTION
-    2.1 STATE SECTION
-    2.2 FUNCTION SECTION
-    2.3 MAIN RENDER SECTION
-1.3 STYLESHEET SECTION
-==================================================
-*/
 
-// 1.1 IMPORTS SECTION
 import * as DocumentPicker from "expo-document-picker";
 import { useState } from "react";
 import {
@@ -26,12 +14,11 @@ import { SafeAreaView } from "react-native-safe-area-context";
 
 import { ServiceType, useFotocopy } from "@/context/fotocopy-context";
 
-// 1.2 EXPORT DEFAULT FUNCTION
+
 export default function DocumentScreen() {
   const { submitDocumentOrder, activeClientId, userName } = useFotocopy();
 
-  // 2.1 STATE SECTION
-  // Awalnya ditandai belum ada izin/belum diverifikasi pada sesi akses dokumen ini
+  
   const [hasDocPermission, setHasDocPermission] = useState<boolean>(false);
   const [document, setDocument] =
     useState<DocumentPicker.DocumentPickerAsset | null>(null);
@@ -40,10 +27,10 @@ export default function DocumentScreen() {
     "A4 • Hitam Putih • Jilid Lakban",
   );
 
-  // 2.2 FUNCTION SECTION
+  
   async function requestDocumentAccessAndPick() {
     try {
-      // Minta konfirmasi/izin akses penyimpanan dokumen sebelum membuka picker
+      
       setHasDocPermission(true);
 
       const result = await DocumentPicker.getDocumentAsync({
@@ -105,7 +92,7 @@ export default function DocumentScreen() {
     setDocument(null);
   }
 
-  // 2.3 MAIN RENDER SECTION
+
   return (
     <SafeAreaView style={styles.safeArea} edges={["bottom"]}>
       <ScrollView contentContainerStyle={styles.container}>
@@ -223,7 +210,7 @@ export default function DocumentScreen() {
   );
 }
 
-// 1.3 STYLESHEET SECTION
+
 const styles = StyleSheet.create({
   safeArea: { flex: 1, backgroundColor: "#F8FAFC" },
   container: { padding: 20, gap: 12 },

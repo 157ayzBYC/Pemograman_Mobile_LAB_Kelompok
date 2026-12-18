@@ -1,16 +1,4 @@
-/*
-==================================================
-TABLE OF CONTENTS
-1.1 IMPORTS SECTION
-1.2 EXPORT DEFAULT FUNCTION
-    2.1 STATE SECTION
-    2.2 FUNCTION SECTION
-    2.3 MAIN RENDER SECTION
-1.3 STYLESHEET SECTION
-==================================================
-*/
 
-// 1.1 IMPORTS SECTION
 import {
   AudioModule,
   RecordingPresets,
@@ -104,7 +92,7 @@ function VoiceBubble({
   );
 }
 
-// 1.2 EXPORT DEFAULT FUNCTION
+
 export default function ChatVoiceScreen() {
   const params = useLocalSearchParams<{ clientId?: string }>();
   const {
@@ -115,7 +103,7 @@ export default function ChatVoiceScreen() {
     addVoiceNote,
   } = useFotocopy();
 
-  // 2.1 STATE SECTION
+  
   const [selectedRoomClientId, setSelectedRoomClientId] = useState<string>(
     params.clientId || activeClientId || clientAccounts[0]?.id || "cli-1",
   );
@@ -138,7 +126,7 @@ export default function ChatVoiceScreen() {
     (v) => v.clientId === selectedRoomClientId,
   );
 
-  // 2.2 FUNCTION SECTION
+  
   useEffect(() => {
     if (params.clientId) {
       setSelectedRoomClientId(params.clientId);
@@ -206,7 +194,7 @@ export default function ChatVoiceScreen() {
     }
   }
 
-  // 2.3 MAIN RENDER SECTION
+  
   return (
     <SafeAreaView style={styles.safeArea} edges={["bottom"]}>
       <ScrollView contentContainerStyle={styles.container}>
@@ -335,7 +323,7 @@ export default function ChatVoiceScreen() {
   );
 }
 
-// 1.3 STYLESHEET SECTION
+
 const styles = StyleSheet.create({
   safeArea: { flex: 1, backgroundColor: "#F8FAFC" },
   container: { padding: 20, gap: 12 },

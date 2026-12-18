@@ -1,16 +1,4 @@
-/*
-==================================================
-TABLE OF CONTENTS
-1.1 IMPORTS SECTION
-1.2 EXPORT DEFAULT FUNCTION
-    2.1 STATE SECTION
-    2.2 FUNCTION SECTION
-    2.3 MAIN RENDER SECTION
-1.3 STYLESHEET SECTION
-==================================================
-*/
 
-// 1.1 IMPORTS SECTION
 import {
   AudioModule,
   RecordingPresets,
@@ -110,7 +98,7 @@ function VoiceBubble({
   );
 }
 
-// 1.2 EXPORT DEFAULT FUNCTION
+
 export default function ClientRoomScreen() {
   const params = useLocalSearchParams<{ clientId?: string }>();
   const {
@@ -132,7 +120,7 @@ export default function ClientRoomScreen() {
     addTextChat,
   } = useFotocopy();
 
-  // 2.1 STATE SECTION
+ 
   const roomClientId =
     params.clientId || activeClientId || clientAccounts[0]?.id || "cli-1";
   const roomClient =
@@ -142,16 +130,16 @@ export default function ClientRoomScreen() {
 
   const [tab, setTab] = useState<RoomTab>("dokumen");
 
-  // Dokumen
+ 
   const [pickedDoc, setPickedDoc] =
     useState<DocumentPicker.DocumentPickerAsset | null>(null);
   const [serviceType, setServiceType] = useState<ServiceType>("Print");
   const [printNote, setPrintNote] = useState("A4 • Hitam Putih");
 
-  // ATK (khusus Client)
+ 
   const [quantities, setQuantities] = useState<Record<string, number>>({});
 
-  // Voice & Chat teks
+  
   const [activeUri, setActiveUri] = useState<string | null>(null);
   const [chatInput, setChatInput] = useState("");
 
@@ -166,7 +154,7 @@ export default function ClientRoomScreen() {
   const roomTexts = textChats.filter((t) => t.clientId === roomClientId);
   const roomPurchases = atkPurchases.filter((p) => p.clientId === roomClientId);
 
-  // 2.2 FUNCTION SECTION
+  
   useEffect(() => {
     (async () => {
       try {
@@ -365,7 +353,7 @@ export default function ClientRoomScreen() {
     setChatInput("");
   }
 
-  // 2.3 MAIN RENDER SECTION
+  
   return (
     <SafeAreaView style={styles.safeArea} edges={["bottom"]}>
       <ScrollView contentContainerStyle={styles.container}>
@@ -677,7 +665,7 @@ export default function ClientRoomScreen() {
   );
 }
 
-// 1.3 STYLESHEET SECTION
+
 const styles = StyleSheet.create({
   safeArea: { flex: 1, backgroundColor: "#FBF9F6" },
   container: { padding: 20, gap: 16 },

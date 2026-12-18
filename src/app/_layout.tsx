@@ -1,6 +1,12 @@
-import { Redirect, Slot, useSegments } from "expo-router";
-import { ActivityIndicator, View } from "react-native";
+import {
+  DarkTheme,
+  DefaultTheme,
+  ThemeProvider,
+} from "@react-navigation/native";
+import { Redirect, Slot, Stack, useSegments } from "expo-router";
+import { ActivityIndicator, useColorScheme, View } from "react-native";
 import { AuthProvider, useAuth } from "../context/AuthContext";
+import { FotocopyProvider } from "../context/FotocopyContext"; // sesuaikan path jika berbeda
 
 function RootNavigationGuard() {
   const { user, isLoading } = useAuth();
@@ -31,13 +37,34 @@ function RootNavigationGuard() {
     return <Redirect href="/(app)" />;
   }
 
-  return <Slot />;
+  return (
+    <Stack
+      screenOptions={{
+        headerStyle: { backgroundColor: "#1E293B" },
+        headerTintColor: "#F8FAFC",
+        headerTitleStyle: { fontWeight: "700" },
+      }}
+    >
+      <Slot />
+      <Stack.Screen name="index" options={{ title: "Fotocopy Online" }} />
+      <Stack.Screen name="client-home" options={{ title: "Beranda Client" }} />
+      <Stack.Screen name="admin-home" options={{ title: "Beranda Admin" }} />
+      <Stack.Screen name="client-room" options={{ title: "Room Chat" }} />
+      <Stack.Screen name="extra" options={{ title: "Halaman Baru" }} />
+    </Stack>
+  );
 }
 
 export default function RootLayout() {
+  const colorScheme = useColorScheme();
+
   return (
-    <AuthProvider>
-      <RootNavigationGuard />
-    </AuthProvider>
+    <ThemeProvider value={colorScheme === "dark" ? DarkTheme : DefaultTheme}>
+      <AuthProvider>
+        <FotocopyProvider>
+          <RootNavigationGuard />
+        </FotocopyProvider>
+      </AuthProvider>
+    </ThemeProvider>
   );
 }
