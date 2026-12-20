@@ -4,7 +4,7 @@ import {
   Pressable,
   ScrollView,
   StyleSheet,
-  Text,
+  Text, //test
   View,
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
