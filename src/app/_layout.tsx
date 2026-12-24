@@ -1,35 +1,68 @@
-import { Redirect, Slot, useSegments } from "expo-router";
-import { ActivityIndicator, View } from "react-native";
-import { AuthProvider, useAuth } from "../context/AuthContext";
+import * as Notifications from "expo-notifications";
+import { Slot, useRouter } from "expo-router";
+import { useCallback, useEffect, useRef } from "react";
+import { Platform } from "react-native";
+import { AuthProvider } from "../context/AuthContext";
 
-function RootNavigationGuard() {
-  const { user, isLoading } = useAuth();
-  const segments = useSegments();
+if (Platform.OS !== "web") {
+  Notifications.setNotificationHandler({
+    handleNotification: async () => ({
+      shouldPlaySound: true,
+      shouldSetBadge: false,
+      shouldShowBanner: true,
+      shouldShowList: true,
+    }),
+  });
+}
 
-  if (isLoading) {
-    return (
-      <View
-        style={{
-          flex: 1,
-          justifyContent: "center",
-          alignItems: "center",
-          backgroundColor: "#0f172a",
-        }}
-      >
-        <ActivityIndicator size="large" color="#38bdf8" />
-      </View>
-    );
-  }
+function RootNavigation() {
+  const router = useRouter();
+  const notificationListener = useRef<Notifications.EventSubscription | null>(
+    null,
+  );
+  const responseListener = useRef<Notifications.EventSubscription | null>(null);
 
-  const inAuthGroup = segments[0] === "(auth)";
+  const routeFromNotification = useCallback(
+    (response: Notifications.NotificationResponse | null) => {
+      if (!response) return;
 
-  if (!user && !inAuthGroup) {
-    return <Redirect href="/(auth)/login" />;
-  }
+      const data = response.notification.request.content.data as
+        | { screen?: string }
+        | undefined;
 
-  if (user && inAuthGroup) {
-    return <Redirect href="/(app)" />;
-  }
+      if (data?.screen) {
+        router.push(data.screen as any);
+      } else {
+        router.push("/client-home" as any);
+      }
+    },
+    [router],
+  );
+
+  useEffect(() => {
+    if (Platform.OS === "web") return;
+
+    Notifications.getLastNotificationResponseAsync().then((response) => {
+      if (response) {
+        routeFromNotification(response);
+      }
+    });
+
+    notificationListener.current =
+      Notifications.addNotificationReceivedListener((notification) => {
+        console.log("Foreground notification:", notification.request.content);
+      });
+
+    responseListener.current =
+      Notifications.addNotificationResponseReceivedListener((response) => {
+        routeFromNotification(response);
+      });
+
+    return () => {
+      notificationListener.current?.remove();
+      responseListener.current?.remove();
+    };
+  }, [routeFromNotification]);
 
   return <Slot />;
 }
@@ -37,7 +70,7 @@ function RootNavigationGuard() {
 export default function RootLayout() {
   return (
     <AuthProvider>
-      <RootNavigationGuard />
+      <RootNavigation />
     </AuthProvider>
   );
 }
