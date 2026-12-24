@@ -1,0 +1,143 @@
+import { router } from "expo-router";
+import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
+import { SafeAreaView } from "react-native-safe-area-context";
+
+import { useFotocopy } from "@/context/fotocopy-context";
+
+export default function AdminHomeScreen() {
+  const {
+    userName,
+    logout,
+    clientAccounts,
+    orders,
+    voiceNotes,
+    textChats,
+    atkPurchases,
+  } = useFotocopy();
+
+  function handleLogout() {
+    logout();
+    router.replace("/");
+  }
+
+  return (
+    <SafeAreaView style={styles.safeArea} edges={["bottom"]}>
+      <ScrollView contentContainerStyle={styles.container}>
+        <View style={styles.topBar}>
+          <View style={styles.rowGap}>
+            <View style={styles.adminBadge}>
+              <Text style={styles.adminBadgeIcon}>🛡️</Text>
+            </View>
+            <View>
+              <Text style={styles.kicker}>ADMIN</Text>
+              <Text style={styles.title}>{userName || "Admin Fotocopy"}</Text>
+            </View>
+          </View>
+          <Pressable style={styles.logoutBtn} onPress={handleLogout}>
+            <Text style={styles.logoutText}>🚪 Keluar</Text>
+          </Pressable>
+        </View>
+
+        <Text style={styles.sectionTitle}>💬 Room Client</Text>
+
+        {clientAccounts.map((cli) => {
+          const docCount = orders.filter((o) => o.clientId === cli.id).length;
+          const vnCount = voiceNotes.filter(
+            (v) => v.clientId === cli.id,
+          ).length;
+          const txtCount = textChats.filter(
+            (t) => t.clientId === cli.id,
+          ).length;
+          const buyCount = atkPurchases.filter(
+            (p) => p.clientId === cli.id,
+          ).length;
+
+          return (
+            <Pressable
+              key={cli.id}
+              style={styles.roomCard}
+              onPress={() =>
+                router.push({
+                  pathname: "/client-room",
+                  params: { clientId: cli.id },
+                })
+              }
+            >
+              <View style={styles.row}>
+                <Text style={styles.roomName}>🙋 {cli.name}</Text>
+                <Text style={styles.pill}>Buka →</Text>
+              </View>
+              <Text style={styles.meta}>
+                📄 {docCount} Dok • 🛒 {buyCount} ATK • 🎙️ {vnCount} VN • 💬{" "}
+                {txtCount} Chat
+              </Text>
+            </Pressable>
+          );
+        })}
+      </ScrollView>
+    </SafeAreaView>
+  );
+}
+
+const styles = StyleSheet.create({
+  safeArea: { flex: 1, backgroundColor: "#FBF9F6" },
+  container: { padding: 20, gap: 14 },
+  topBar: {
+    flexDirection: "row",
+    justifyContent: "space-between",
+    alignItems: "center",
+  },
+  rowGap: { flexDirection: "row", alignItems: "center", gap: 10 },
+  adminBadge: {
+    width: 44,
+    height: 44,
+    borderRadius: 14,
+    backgroundColor: "#F0FDFA",
+    borderWidth: 1,
+    borderColor: "#99F6E4",
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  adminBadgeIcon: { fontSize: 22 },
+  kicker: {
+    fontSize: 11,
+    fontWeight: "800",
+    color: "#0D9488",
+    letterSpacing: 0.9,
+  },
+  title: { fontSize: 24, fontWeight: "800", color: "#18181B" },
+  logoutBtn: {
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+    borderRadius: 12,
+    backgroundColor: "#FFFFFF",
+    borderWidth: 1,
+    borderColor: "#E7E2DA",
+  },
+  logoutText: { fontSize: 12, fontWeight: "700", color: "#57534E" },
+  sectionTitle: { fontSize: 15, fontWeight: "800", color: "#18181B" },
+  roomCard: {
+    backgroundColor: "#FFFFFF",
+    padding: 16,
+    borderRadius: 18,
+    borderWidth: 1,
+    borderColor: "#E7E2DA",
+    gap: 6,
+  },
+  row: {
+    flexDirection: "row",
+    justifyContent: "space-between",
+    alignItems: "center",
+  },
+  roomName: { fontSize: 15, fontWeight: "800", color: "#18181B" },
+  pill: {
+    backgroundColor: "#F0FDFA",
+    color: "#0D9488",
+    fontSize: 12,
+    fontWeight: "700",
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+    borderRadius: 99,
+  },
+  meta: { fontSize: 12, color: "#78716C" },
+});
