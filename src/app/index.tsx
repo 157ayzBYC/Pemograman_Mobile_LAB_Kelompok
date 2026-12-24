@@ -1,4 +1,4 @@
-import { router } from "expo-router";
+﻿import { router } from "expo-router";
 import { useState } from "react";
 import {
   Alert,
@@ -47,6 +47,10 @@ export default function LoginScreen() {
     router.replace("/admin-home");
   }
 
+  function handleOpenPushScreen() {
+    router.push("/push");
+  }
+
   return (
     <SafeAreaView style={styles.safeArea} edges={["bottom"]}>
       <ScrollView contentContainerStyle={styles.container}>
@@ -56,7 +60,7 @@ export default function LoginScreen() {
             <Text style={styles.logoIcon}>🖨️</Text>
           </View>
           <View style={styles.flex1}>
-            <Text style={styles.kicker}>MODUL 5 • FOTOCOPY ONLINE</Text>
+            <Text style={styles.kicker}>MODUL 5 & 6 • FOTOCOPY ONLINE</Text>
             <Text style={styles.title}>PrintEase Studio</Text>
           </View>
         </View>
@@ -158,6 +162,17 @@ export default function LoginScreen() {
             <Text style={styles.btnText}>🛡️ Masuk sebagai Admin</Text>
           </Pressable>
         </View>
+
+        <View style={styles.card}>
+          <Text style={styles.label}>🔔 Modul 6 • Notifikasi & Push Token</Text>
+          <Text style={styles.choiceSub}>
+            Uji notifikasi lokal, jadwal kustom, kirim push ke Client/Admin,
+            registrasi ExponentPushToken, dan deep-link payload.
+          </Text>
+          <Pressable style={styles.pushBtn} onPress={handleOpenPushScreen}>
+            <Text style={styles.btnText}>🔔 Buka Layar Push Notification</Text>
+          </Pressable>
+        </View>
       </ScrollView>
     </SafeAreaView>
   );
@@ -241,6 +256,12 @@ const styles = StyleSheet.create({
   },
   secondaryBtn: {
     backgroundColor: "#0D9488",
+    paddingVertical: 14,
+    borderRadius: 14,
+    alignItems: "center",
+  },
+  pushBtn: {
+    backgroundColor: "#0F172A",
     paddingVertical: 14,
     borderRadius: 14,
     alignItems: "center",
