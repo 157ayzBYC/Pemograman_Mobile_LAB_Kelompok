@@ -1,5 +1,6 @@
 import Constants from "expo-constants";
 import * as Device from "expo-device";
+import { AndroidImportance } from "expo-notifications";
 import * as Notifications from "expo-notifications";
 import { Platform } from "react-native";
 
@@ -10,6 +11,12 @@ export interface NotificationResult {
   status: string;
 }
 
+type NotificationScreen =
+  | "/"
+  | "/client-home"
+  | "/admin-home"
+  | "/notif-test";
+
 export async function registerForPushNotificationsAsync(): Promise<NotificationResult> {
   if (Platform.OS === "web") {
     return { token: null, status: "Push notif belum support di web nih" };
@@ -18,7 +25,7 @@ export async function registerForPushNotificationsAsync(): Promise<NotificationR
   if (Platform.OS === "android") {
     await Notifications.setNotificationChannelAsync(CHANNEL_ID, {
       name: "Pesanan Fotocopy",
-      importance: Notifications.AndroidImportance.MAX,
+      importance: AndroidImportance.MAX,
       vibrationPattern: [0, 250, 250, 250],
       lightColor: "#38bdf8",
       enableVibrate: true,
@@ -48,14 +55,15 @@ export async function registerForPushNotificationsAsync(): Promise<NotificationR
     };
   }
 
-  const projectId =
-    Constants?.expoConfig?.extra?.eas?.projectId ??
-    Constants?.easConfig?.projectId;
-
   try {
-    const pushToken = await Notifications.getExpoPushTokenAsync(
-      projectId ? { projectId } : undefined,
-    );
+    const projectId =
+      Constants?.expoConfig?.extra?.eas?.projectId ??
+      Constants?.easConfig?.projectId;
+    if (!projectId) {
+      throw new Error("Project ID Expo tidak ditemukan di konfigurasi.");
+    }
+
+    const pushToken = await Notifications.getExpoPushTokenAsync({ projectId });
     return { token: pushToken.data, status: "Aman, izin notif udah aktif!" };
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
@@ -66,10 +74,10 @@ export async function registerForPushNotificationsAsync(): Promise<NotificationR
 export async function sendLocalOrderNotification(
   title: string,
   body: string,
-  screen = "/client-home",
+  screen: NotificationScreen = "/client-home",
   delaySeconds = 0,
-) {
-  await Notifications.scheduleNotificationAsync({
+): Promise<string> {
+  return Notifications.scheduleNotificationAsync({
     content: {
       title,
       body,
@@ -83,8 +91,39 @@ export async function sendLocalOrderNotification(
             seconds: delaySeconds,
             channelId: CHANNEL_ID,
           }
-        : {
-            channelId: CHANNEL_ID,
-          },
+        : null,
   });
+}
+
+export function scheduleDailyOrderNotification(
+  title: string,
+  body: string,
+  screen: NotificationScreen = "/client-home",
+  hour = 8,
+  minute = 0,
+): Promise<string> {
+  return Notifications.scheduleNotificationAsync({
+    content: {
+      title,
+      body,
+      sound: true,
+      data: { screen },
+    },
+    trigger: {
+      type: Notifications.SchedulableTriggerInputTypes.DAILY,
+      hour,
+      minute,
+      channelId: CHANNEL_ID,
+    },
+  });
+}
+
+export function cancelScheduledOrderNotification(
+  identifier: string,
+): Promise<void> {
+  return Notifications.cancelScheduledNotificationAsync(identifier);
+}
+
+export function cancelAllScheduledOrderNotifications(): Promise<void> {
+  return Notifications.cancelAllScheduledNotificationsAsync();
 }

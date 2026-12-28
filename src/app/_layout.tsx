@@ -1,8 +1,25 @@
 import * as Notifications from "expo-notifications";
-import { Slot, useRouter } from "expo-router";
-import { useCallback, useEffect, useRef } from "react";
+import { Slot, usePathname, useRouter } from "expo-router";
+import { useCallback, useEffect, useLayoutEffect, useRef } from "react";
 import { Platform } from "react-native";
+
 import { AuthProvider } from "../context/AuthContext";
+import { FotocopyProvider } from "../context/fotocopy-context";
+
+type NotificationScreen =
+  | "/"
+  | "/client-home"
+  | "/admin-home"
+  | "/notif-test";
+
+function isNotificationScreen(screen: unknown): screen is NotificationScreen {
+  return (
+    screen === "/" ||
+    screen === "/client-home" ||
+    screen === "/admin-home" ||
+    screen === "/notif-test"
+  );
+}
 
 if (Platform.OS !== "web") {
   Notifications.setNotificationHandler({
@@ -17,23 +34,33 @@ if (Platform.OS !== "web") {
 
 function RootNavigation() {
   const router = useRouter();
-  const notificationListener = useRef<Notifications.EventSubscription | null>(
-    null,
-  );
-  const responseListener = useRef<Notifications.EventSubscription | null>(null);
+  const pathname = usePathname();
+  const handledNotificationIds = useRef(new Set<string>());
+  const initialPathname = useRef(pathname);
+  const currentPathname = useRef(pathname);
+
+  useLayoutEffect(() => {
+    currentPathname.current = pathname;
+  }, [pathname]);
 
   const routeFromNotification = useCallback(
-    (response: Notifications.NotificationResponse | null) => {
-      if (!response) return;
+    async (response: Notifications.NotificationResponse) => {
+      const request = response.notification.request;
+      if (handledNotificationIds.current.has(request.identifier)) return;
 
-      const data = response.notification.request.content.data as
-        | { screen?: string }
-        | undefined;
+      handledNotificationIds.current.add(request.identifier);
+      const screen = request.content.data?.screen;
 
-      if (data?.screen) {
-        router.push(data.screen as any);
+      if (isNotificationScreen(screen)) {
+        router.push(screen);
       } else {
-        router.push("/client-home" as any);
+        console.warn("Ignoring notification with invalid screen:", screen);
+      }
+
+      try {
+        await Notifications.clearLastNotificationResponseAsync();
+      } catch (error) {
+        console.warn("Unable to clear the last notification response:", error);
       }
     },
     [router],
@@ -42,25 +69,41 @@ function RootNavigation() {
   useEffect(() => {
     if (Platform.OS === "web") return;
 
-    Notifications.getLastNotificationResponseAsync().then((response) => {
-      if (response) {
-        routeFromNotification(response);
-      }
-    });
-
-    notificationListener.current =
-      Notifications.addNotificationReceivedListener((notification) => {
+    let isActive = true;
+    const receivedListener = Notifications.addNotificationReceivedListener(
+      (notification) => {
         console.log("Foreground notification:", notification.request.content);
+      },
+    );
+    const responseListener =
+      Notifications.addNotificationResponseReceivedListener((response) => {
+        if (isActive) void routeFromNotification(response);
       });
 
-    responseListener.current =
-      Notifications.addNotificationResponseReceivedListener((response) => {
-        routeFromNotification(response);
+    Notifications.getLastNotificationResponseAsync()
+      .then((response) => {
+        if (!isActive || !response) return;
+
+        if (
+          initialPathname.current !== "/" ||
+          currentPathname.current !== initialPathname.current
+        ) {
+          Notifications.clearLastNotificationResponseAsync().catch((error) => {
+            console.warn("Unable to clear a stale notification response:", error);
+          });
+          return;
+        }
+
+        void routeFromNotification(response);
+      })
+      .catch((error) => {
+        console.error("Unable to get the last notification response:", error);
       });
 
     return () => {
-      notificationListener.current?.remove();
-      responseListener.current?.remove();
+      isActive = false;
+      receivedListener.remove();
+      responseListener.remove();
     };
   }, [routeFromNotification]);
 
@@ -70,7 +113,9 @@ function RootNavigation() {
 export default function RootLayout() {
   return (
     <AuthProvider>
-      <RootNavigation />
+      <FotocopyProvider>
+        <RootNavigation />
+      </FotocopyProvider>
     </AuthProvider>
   );
 }

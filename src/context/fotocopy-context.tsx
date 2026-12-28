@@ -1,4 +1,5 @@
-import React, { createContext, useContext, useState } from "react";
+import AsyncStorage from "@react-native-async-storage/async-storage";
+import React, { createContext, useContext, useEffect, useState } from "react";
 
 export type UserRole = "Client" | "Admin";
 export type ServiceType = "Print" | "Scan" | "Fotocopy";
@@ -98,6 +99,8 @@ interface FotocopyContextValue {
   addTextChat: (clientId: string, sender: UserRole, text: string) => void;
 }
 
+const STORAGE_KEY = "@fotocopy_app_state_v1";
+
 const INITIAL_CLIENTS: ClientAccount[] = [
   { id: "cli-1", name: "Budi Santoso", phoneOrNim: "0812-3456-7801" },
   { id: "cli-2", name: "Sari Wulandari", phoneOrNim: "0812-3456-7802" },
@@ -195,6 +198,56 @@ export function FotocopyProvider({ children }: { children: React.ReactNode }) {
   const [orders, setOrders] = useState<DocumentOrder[]>(INITIAL_ORDERS);
   const [voiceNotes, setVoiceNotes] = useState<VoiceNoteItem[]>([]);
   const [textChats, setTextChats] = useState<TextChatItem[]>([]);
+  const [hydrated, setHydrated] = useState(false);
+
+  // Load data tersimpan saat aplikasi dibuka
+  useEffect(() => {
+    (async () => {
+      try {
+        const raw = await AsyncStorage.getItem(STORAGE_KEY);
+        if (raw) {
+          const parsed = JSON.parse(raw);
+          if (Array.isArray(parsed.clientAccounts))
+            setClientAccounts(parsed.clientAccounts);
+          if (Array.isArray(parsed.atkItems)) setAtkItems(parsed.atkItems);
+          if (Array.isArray(parsed.atkPurchases))
+            setAtkPurchases(parsed.atkPurchases);
+          if (Array.isArray(parsed.orders)) setOrders(parsed.orders);
+          if (Array.isArray(parsed.voiceNotes))
+            setVoiceNotes(parsed.voiceNotes);
+          if (Array.isArray(parsed.textChats)) setTextChats(parsed.textChats);
+        }
+      } catch (err) {
+        console.log("ERROR LOAD STORAGE:", err);
+      } finally {
+        setHydrated(true);
+      }
+    })();
+  }, []);
+
+  // Simpan otomatis setiap ada perubahan data
+  useEffect(() => {
+    if (!hydrated) return;
+    AsyncStorage.setItem(
+      STORAGE_KEY,
+      JSON.stringify({
+        clientAccounts,
+        atkItems,
+        atkPurchases,
+        orders,
+        voiceNotes,
+        textChats,
+      }),
+    ).catch((err) => console.log("ERROR SAVE STORAGE:", err));
+  }, [
+    hydrated,
+    clientAccounts,
+    atkItems,
+    atkPurchases,
+    orders,
+    voiceNotes,
+    textChats,
+  ]);
 
   function resetSessionPermissions() {
     setSessionPerms({ doc: false, mic: false, keyboard: false });

@@ -9,6 +9,7 @@ interface AuthContextType {
   session: Session | null;
   role: UserRole;
   isLoading: boolean;
+  logout: () => Promise<void>;
   signOut: () => Promise<void>;
 }
 
@@ -17,6 +18,7 @@ const AuthContext = createContext<AuthContextType>({
   session: null,
   role: "client",
   isLoading: true,
+  logout: async () => {},
   signOut: async () => {},
 });
 
@@ -45,12 +47,15 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   const role: UserRole = (user?.user_metadata?.role as UserRole) || "client";
 
-  const signOut = async () => {
+  const logout = async () => {
     await supabase.auth.signOut();
   };
+  const signOut = logout;
 
   return (
-    <AuthContext.Provider value={{ user, session, role, isLoading, signOut }}>
+    <AuthContext.Provider
+      value={{ user, session, role, isLoading, logout, signOut }}
+    >
       {children}
     </AuthContext.Provider>
   );

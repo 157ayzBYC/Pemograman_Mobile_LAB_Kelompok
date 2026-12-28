@@ -21,8 +21,8 @@ import {
   useAudioRecorderState,
 } from "expo-audio";
 import * as DocumentPicker from "expo-document-picker";
-import { useLocalSearchParams } from "expo-router";
-import { useEffect, useState } from "react";
+import { router, useLocalSearchParams } from "expo-router";
+import { useEffect, useMemo, useState } from "react";
 import {
   Alert,
   Pressable,
@@ -34,13 +34,19 @@ import {
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 
+import { useAuth } from "@/context/AuthContext";
 import {
   ServiceType,
+  TextChatItem,
   useFotocopy,
   VoiceNoteItem,
 } from "@/context/fotocopy-context";
 
 type RoomTab = "dokumen" | "atk" | "chat";
+
+type TimelineEntry =
+  | { kind: "text"; createdAt: number; data: TextChatItem }
+  | { kind: "voice"; createdAt: number; data: VoiceNoteItem };
 
 function getAtkIcon(name: string): string {
   const lower = name.toLowerCase();
@@ -53,10 +59,12 @@ function getAtkIcon(name: string): string {
 
 function VoiceBubble({
   item,
+  isMine,
   activeUri,
   onSelectPlay,
 }: {
   item: VoiceNoteItem;
+  isMine: boolean;
   activeUri: string | null;
   onSelectPlay: (uri: string) => void;
 }) {
@@ -85,24 +93,30 @@ function VoiceBubble({
 
       onSelectPlay(item.uri);
       player.play();
-    } catch {
-      Alert.alert("Gagal Memutar", "Pesan suara tidak dapat diputar.");
+    } catch (err) {
+      console.log("ERROR PLAY VN:", err);
+      const message = err instanceof Error ? err.message : String(err);
+      Alert.alert("Gagal Memutar", message);
     }
   }
 
   return (
     <View
-      style={[
-        styles.bubble,
-        item.sender === "Client" ? styles.clientBubble : styles.adminBubble,
-      ]}
+      style={[styles.bubble, isMine ? styles.bubbleMine : styles.bubbleOther]}
     >
       <View style={styles.row}>
-        <Text style={styles.bubbleSender}>🎙️ {item.senderName}</Text>
-        <Text style={styles.timeText}>{item.timeLabel}</Text>
+        <Text style={[styles.bubbleSender, isMine && styles.textMine]}>
+          🎙️ {item.senderName}
+        </Text>
+        <Text style={[styles.timeText, isMine && styles.timeTextMine]}>
+          {item.timeLabel}
+        </Text>
       </View>
-      <Pressable style={styles.playBtn} onPress={handlePlay}>
-        <Text style={styles.playText}>
+      <Pressable
+        style={[styles.playBtn, isMine && styles.playBtnMine]}
+        onPress={handlePlay}
+      >
+        <Text style={[styles.playText, isMine && styles.playTextMine]}>
           {isPlaying ? "⏸ Jeda" : "▶ Putar Voice Note"}
         </Text>
       </Pressable>
@@ -130,7 +144,9 @@ export default function ClientRoomScreen() {
     addVoiceNote,
     textChats,
     addTextChat,
+    logout: logoutFotocopy,
   } = useFotocopy();
+  const { logout: logoutAuth } = useAuth();
 
   // 2.1 STATE SECTION
   const roomClientId =
@@ -141,6 +157,19 @@ export default function ClientRoomScreen() {
   const isAdmin = senderRole === "Admin";
 
   const [tab, setTab] = useState<RoomTab>("dokumen");
+
+  function handleBack() {
+    router.replace(isAdmin ? "/admin-home" : "/client-home");
+  }
+
+  function handleLogout() {
+    logoutFotocopy();
+    void logoutAuth().catch((error) => {
+      const message = error instanceof Error ? error.message : String(error);
+      Alert.alert("Gagal Keluar", message);
+    });
+    router.replace("/");
+  }
 
   // Dokumen
   const [pickedDoc, setPickedDoc] =
@@ -155,10 +184,7 @@ export default function ClientRoomScreen() {
   const [activeUri, setActiveUri] = useState<string | null>(null);
   const [chatInput, setChatInput] = useState("");
 
-  const recorder = useAudioRecorder({
-    ...RecordingPresets.HIGH_QUALITY,
-    directory: "document",
-  });
+  const recorder = useAudioRecorder(RecordingPresets.HIGH_QUALITY);
   const recorderState = useAudioRecorderState(recorder);
 
   const roomOrders = orders.filter((o) => o.clientId === roomClientId);
@@ -166,12 +192,28 @@ export default function ClientRoomScreen() {
   const roomTexts = textChats.filter((t) => t.clientId === roomClientId);
   const roomPurchases = atkPurchases.filter((p) => p.clientId === roomClientId);
 
+  const timeline = useMemo<TimelineEntry[]>(() => {
+    const texts: TimelineEntry[] = roomTexts.map((data, idx) => ({
+      kind: "text",
+      createdAt: Number(data.id.replace(/\D/g, "")) || idx,
+      data,
+    }));
+    const voices: TimelineEntry[] = roomVoices.map((data, idx) => ({
+      kind: "voice",
+      createdAt: Number(data.id.replace(/\D/g, "")) || idx,
+      data,
+    }));
+    return [...texts, ...voices].sort((a, b) => a.createdAt - b.createdAt);
+  }, [roomTexts, roomVoices]);
+
   // 2.2 FUNCTION SECTION
   useEffect(() => {
     (async () => {
       try {
         await AudioModule.getRecordingPermissionsAsync();
-      } catch {}
+      } catch (err) {
+        console.log("ERROR CHECK MIC:", err);
+      }
     })();
   }, [sessionPerms.mic]);
 
@@ -229,10 +271,6 @@ export default function ClientRoomScreen() {
             text: "Izinkan",
             onPress: () => {
               setSessionPerm("keyboard", true);
-              Alert.alert(
-                "Izin Aktif",
-                "Input keyboard diizinkan untuk sesi ini.",
-              );
               resolve(true);
             },
           },
@@ -261,17 +299,21 @@ export default function ClientRoomScreen() {
           {
             text: "Izinkan",
             onPress: async () => {
-              const req = await AudioModule.requestRecordingPermissionsAsync();
-              setSessionPerm("mic", req.granted);
-              if (req.granted) {
-                Alert.alert("Izin Aktif", "Mikrofon siap digunakan.");
-              } else {
-                Alert.alert(
-                  "Izin Ditolak",
-                  "Aktifkan izin mikrofon di pengaturan perangkat.",
-                );
+              try {
+                const req =
+                  await AudioModule.requestRecordingPermissionsAsync();
+                setSessionPerm("mic", req.granted);
+                if (!req.granted) {
+                  Alert.alert(
+                    "Izin Ditolak",
+                    "Aktifkan izin mikrofon di pengaturan perangkat.",
+                  );
+                }
+                resolve(req.granted);
+              } catch (err) {
+                console.log("ERROR REQ MIC:", err);
+                resolve(false);
               }
-              resolve(req.granted);
             },
           },
         ],
@@ -290,7 +332,8 @@ export default function ClientRoomScreen() {
       });
       if (res.canceled) return;
       setPickedDoc(res.assets[0]);
-    } catch {
+    } catch (err) {
+      console.log("ERROR PICK DOC:", err);
       Alert.alert("Gagal", "Tidak dapat membuka file dokumen.");
     }
   }
@@ -342,18 +385,27 @@ export default function ClientRoomScreen() {
       });
       await recorder.prepareToRecordAsync();
       recorder.record();
-    } catch {
-      Alert.alert("Gagal Merekam", "Mikrofon tidak dapat mulai merekam.");
+    } catch (err) {
+      console.log("ERROR START RECORD:", err);
+      const message = err instanceof Error ? err.message : String(err);
+      Alert.alert("Gagal Merekam", message);
     }
   }
 
   async function handleStopRecord() {
     try {
       await recorder.stop();
-      if (!recorder.uri) return;
-      addVoiceNote(roomClientId, senderRole, recorder.uri);
-    } catch {
-      Alert.alert("Gagal", "Terjadi kesalahan saat menyimpan rekaman.");
+      const recordedUri = recorder.uri;
+      console.log("RECORDED URI:", recordedUri);
+      if (!recordedUri) {
+        Alert.alert("Kosong", "URI rekaman tidak ditemukan.");
+        return;
+      }
+      addVoiceNote(roomClientId, senderRole, recordedUri);
+    } catch (err) {
+      console.log("ERROR STOP RECORD:", err);
+      const message = err instanceof Error ? err.message : String(err);
+      Alert.alert("Gagal Menghentikan", message);
     }
   }
 
@@ -367,9 +419,17 @@ export default function ClientRoomScreen() {
 
   // 2.3 MAIN RENDER SECTION
   return (
-    <SafeAreaView style={styles.safeArea} edges={["bottom"]}>
-      <ScrollView contentContainerStyle={styles.container}>
-        <View>
+    <SafeAreaView style={styles.safeArea} edges={["top", "bottom"]}>
+      <View style={styles.roomHeader}>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={`Kembali ke ${isAdmin ? "halaman Admin" : "halaman Client"}`}
+          style={styles.backBtn}
+          onPress={handleBack}
+        >
+          <Text style={styles.backBtnText}>←</Text>
+        </Pressable>
+        <View style={styles.roomHeading}>
           <Text style={styles.roomTitle}>
             {isAdmin ? "🛡️" : "🙋"} {roomClient?.name ?? "Client"}
           </Text>
@@ -380,7 +440,17 @@ export default function ClientRoomScreen() {
             {sessionPerms.keyboard ? "Aktif" : "Belum"}
           </Text>
         </View>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="Keluar dari akun"
+          style={styles.logoutBtn}
+          onPress={() => void handleLogout()}
+        >
+          <Text style={styles.logoutText}>Keluar</Text>
+        </Pressable>
+      </View>
 
+      <ScrollView style={styles.flex} contentContainerStyle={styles.container}>
         <View style={styles.segment}>
           <Pressable
             style={[styles.segBtn, tab === "dokumen" && styles.segBtnActive]}
@@ -412,7 +482,7 @@ export default function ClientRoomScreen() {
             <Text
               style={[styles.segText, tab === "chat" && styles.segTextActive]}
             >
-              🎙️ Chat
+              💬 Chat ({timeline.length})
             </Text>
           </Pressable>
         </View>
@@ -502,7 +572,7 @@ export default function ClientRoomScreen() {
           </View>
         )}
 
-        {/* TAB ATK: CLIENT BELI • ADMIN LIHAT RIWAYAT PEMBELIAN CLIENT & RESTOCK */}
+        {/* TAB ATK */}
         {tab === "atk" && (
           <View style={styles.gap12}>
             {isAdmin && (
@@ -611,9 +681,68 @@ export default function ClientRoomScreen() {
           </View>
         )}
 
-        {/* TAB VOICE & CHAT TEKS */}
+        {/* TAB CHAT & VOICE NOTE (DM STYLE) */}
         {tab === "chat" && (
           <View style={styles.gap12}>
+            <View style={styles.chatTimeline}>
+              {timeline.length === 0 ? (
+                <Text style={styles.emptyTextCenter}>
+                  Belum ada pesan di room ini. Kirim teks atau rekam voice note
+                  di bawah.
+                </Text>
+              ) : (
+                timeline.map((entry) => {
+                  const isMine = entry.data.sender === senderRole;
+
+                  if (entry.kind === "voice") {
+                    return (
+                      <VoiceBubble
+                        key={entry.data.id}
+                        item={entry.data}
+                        isMine={isMine}
+                        activeUri={activeUri}
+                        onSelectPlay={setActiveUri}
+                      />
+                    );
+                  }
+
+                  return (
+                    <View
+                      key={entry.data.id}
+                      style={[
+                        styles.bubble,
+                        isMine ? styles.bubbleMine : styles.bubbleOther,
+                      ]}
+                    >
+                      <View style={styles.row}>
+                        <Text
+                          style={[
+                            styles.bubbleSender,
+                            isMine && styles.textMine,
+                          ]}
+                        >
+                          💬 {entry.data.senderName}
+                        </Text>
+                        <Text
+                          style={[
+                            styles.timeText,
+                            isMine && styles.timeTextMine,
+                          ]}
+                        >
+                          {entry.data.timeLabel}
+                        </Text>
+                      </View>
+                      <Text
+                        style={[styles.chatBody, isMine && styles.textMine]}
+                      >
+                        {entry.data.text}
+                      </Text>
+                    </View>
+                  );
+                })
+              )}
+            </View>
+
             <View style={styles.card}>
               {!recorderState.isRecording ? (
                 <Pressable style={styles.recordBtn} onPress={handleStartRecord}>
@@ -628,14 +757,9 @@ export default function ClientRoomScreen() {
               <View style={styles.chatComposer}>
                 <TextInput
                   style={[styles.input, styles.flex1]}
-                  placeholder="⌨️ Tulis pesan teks..."
+                  placeholder={`Tulis pesan sebagai ${senderRole}...`}
                   placeholderTextColor="#94A3B8"
                   value={chatInput}
-                  onFocus={() => {
-                    if (!sessionPerms.keyboard) {
-                      askKeyboardPermission();
-                    }
-                  }}
                   onChangeText={setChatInput}
                 />
                 <Pressable style={styles.sendChatBtn} onPress={handleSendText}>
@@ -643,33 +767,6 @@ export default function ClientRoomScreen() {
                 </Pressable>
               </View>
             </View>
-
-            {roomTexts.map((t) => (
-              <View
-                key={t.id}
-                style={[
-                  styles.bubble,
-                  t.sender === "Client"
-                    ? styles.clientBubble
-                    : styles.adminBubble,
-                ]}
-              >
-                <View style={styles.row}>
-                  <Text style={styles.bubbleSender}>💬 {t.senderName}</Text>
-                  <Text style={styles.timeText}>{t.timeLabel}</Text>
-                </View>
-                <Text style={styles.chatBody}>{t.text}</Text>
-              </View>
-            ))}
-
-            {roomVoices.map((v) => (
-              <VoiceBubble
-                key={v.id}
-                item={v}
-                activeUri={activeUri}
-                onSelectPlay={setActiveUri}
-              />
-            ))}
           </View>
         )}
       </ScrollView>
@@ -679,8 +776,39 @@ export default function ClientRoomScreen() {
 
 // 1.3 STYLESHEET SECTION
 const styles = StyleSheet.create({
+  flex: { flex: 1 },
   safeArea: { flex: 1, backgroundColor: "#FBF9F6" },
   container: { padding: 20, gap: 16 },
+  roomHeader: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 10,
+    paddingHorizontal: 16,
+    paddingVertical: 10,
+    backgroundColor: "#FFFFFF",
+    borderBottomWidth: 1,
+    borderBottomColor: "#E7E2DA",
+  },
+  roomHeading: { flex: 1, minWidth: 0 },
+  backBtn: {
+    width: 48,
+    height: 48,
+    alignItems: "center",
+    justifyContent: "center",
+    borderRadius: 12,
+    backgroundColor: "#F1F5F9",
+  },
+  backBtnText: { fontSize: 20, fontWeight: "800", color: "#18181B" },
+  logoutBtn: {
+    minWidth: 84,
+    minHeight: 48,
+    paddingHorizontal: 12,
+    alignItems: "center",
+    justifyContent: "center",
+    borderRadius: 12,
+    backgroundColor: "#DC2626",
+  },
+  logoutText: { fontSize: 13, fontWeight: "800", color: "#FFFFFF" },
   roomTitle: { fontSize: 22, fontWeight: "800", color: "#18181B" },
   roomSub: { fontSize: 12, color: "#78716C", marginTop: 4, lineHeight: 18 },
   segment: {
@@ -709,6 +837,13 @@ const styles = StyleSheet.create({
   },
   sectionTitle: { fontSize: 14, fontWeight: "800", color: "#18181B" },
   emptyText: { fontSize: 12, color: "#78716C", fontStyle: "italic" },
+  emptyTextCenter: {
+    fontSize: 13,
+    color: "#78716C",
+    fontStyle: "italic",
+    textAlign: "center",
+    paddingVertical: 20,
+  },
   purchaseRow: {
     flexDirection: "row",
     justifyContent: "space-between",
@@ -758,7 +893,8 @@ const styles = StyleSheet.create({
   bold: { fontSize: 14, fontWeight: "700", color: "#18181B", flex: 1 },
   meta: { fontSize: 12, color: "#78716C" },
   statusText: { fontSize: 12, fontWeight: "700", color: "#0D9488" },
-  timeText: { fontSize: 11, color: "#A8A29E" },
+  timeText: { fontSize: 11, color: "#78716C", marginLeft: 8 },
+  timeTextMine: { color: "#CCFBF1" },
   row: {
     flexDirection: "row",
     justifyContent: "space-between",
@@ -830,16 +966,28 @@ const styles = StyleSheet.create({
     paddingVertical: 11,
     borderRadius: 12,
   },
+  chatTimeline: { gap: 10 },
   bubble: {
-    padding: 14,
+    maxWidth: "82%",
+    padding: 12,
     borderRadius: 16,
-    borderWidth: 1,
     gap: 6,
   },
-  clientBubble: { backgroundColor: "#EEF2FF", borderColor: "#DCE4FF" },
-  adminBubble: { backgroundColor: "#F0FDFA", borderColor: "#CCFBF1" },
+  bubbleMine: {
+    alignSelf: "flex-end",
+    backgroundColor: "#0D9488",
+    borderBottomRightRadius: 4,
+  },
+  bubbleOther: {
+    alignSelf: "flex-start",
+    backgroundColor: "#FFFFFF",
+    borderWidth: 1,
+    borderColor: "#E7E2DA",
+    borderBottomLeftRadius: 4,
+  },
   bubbleSender: { fontSize: 12, fontWeight: "800", color: "#18181B" },
   chatBody: { fontSize: 14, color: "#18181B", lineHeight: 20 },
+  textMine: { color: "#FFFFFF" },
   playBtn: {
     backgroundColor: "#18181B",
     paddingHorizontal: 12,
@@ -847,5 +995,7 @@ const styles = StyleSheet.create({
     borderRadius: 10,
     alignSelf: "flex-start",
   },
+  playBtnMine: { backgroundColor: "#FFFFFF" },
   playText: { color: "#FFFFFF", fontSize: 12, fontWeight: "700" },
+  playTextMine: { color: "#0D9488" },
 });

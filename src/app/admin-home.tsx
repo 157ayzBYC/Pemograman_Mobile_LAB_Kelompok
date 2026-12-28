@@ -1,27 +1,40 @@
 import { router } from "expo-router";
-import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
+import {
+  Alert,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  Text,
+  View,
+} from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 
+import { useAuth } from "@/context/AuthContext";
 import { useFotocopy } from "@/context/fotocopy-context";
 
 export default function AdminHomeScreen() {
   const {
     userName,
-    logout,
+    logout: logoutFotocopy,
     clientAccounts,
     orders,
     voiceNotes,
     textChats,
     atkPurchases,
   } = useFotocopy();
+  const { logout: logoutAuth } = useAuth();
 
   function handleLogout() {
-    logout();
+    logoutFotocopy();
+    void logoutAuth().catch((error) => {
+      const message = error instanceof Error ? error.message : String(error);
+      Alert.alert("Gagal Keluar", message);
+    });
     router.replace("/");
   }
 
   return (
-    <SafeAreaView style={styles.safeArea} edges={["bottom"]}>
+    <SafeAreaView style={styles.safeArea} edges={["top", "bottom"]}>
       <ScrollView contentContainerStyle={styles.container}>
         <View style={styles.topBar}>
           <View style={styles.rowGap}>
@@ -33,8 +46,13 @@ export default function AdminHomeScreen() {
               <Text style={styles.title}>{userName || "Admin Fotocopy"}</Text>
             </View>
           </View>
-          <Pressable style={styles.logoutBtn} onPress={handleLogout}>
-            <Text style={styles.logoutText}>🚪 Keluar</Text>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Keluar dari akun"
+            style={styles.logoutBtn}
+            onPress={() => void handleLogout()}
+          >
+            <Text style={styles.logoutText}>Keluar</Text>
           </Pressable>
         </View>
 
@@ -107,14 +125,15 @@ const styles = StyleSheet.create({
   },
   title: { fontSize: 24, fontWeight: "800", color: "#18181B" },
   logoutBtn: {
+    minWidth: 88,
+    minHeight: 48,
     paddingHorizontal: 12,
-    paddingVertical: 8,
+    alignItems: "center",
+    justifyContent: "center",
     borderRadius: 12,
-    backgroundColor: "#FFFFFF",
-    borderWidth: 1,
-    borderColor: "#E7E2DA",
+    backgroundColor: "#DC2626",
   },
-  logoutText: { fontSize: 12, fontWeight: "700", color: "#57534E" },
+  logoutText: { fontSize: 13, fontWeight: "800", color: "#FFFFFF" },
   sectionTitle: { fontSize: 15, fontWeight: "800", color: "#18181B" },
   roomCard: {
     backgroundColor: "#FFFFFF",

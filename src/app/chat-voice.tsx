@@ -1,16 +1,3 @@
-/*
-==================================================
-TABLE OF CONTENTS
-1.1 IMPORTS SECTION
-1.2 EXPORT DEFAULT FUNCTION
-    2.1 STATE SECTION
-    2.2 FUNCTION SECTION
-    2.3 MAIN RENDER SECTION
-1.3 STYLESHEET SECTION
-==================================================
-*/
-
-// 1.1 IMPORTS SECTION
 import {
   AudioModule,
   RecordingPresets,
@@ -20,30 +7,41 @@ import {
   useAudioRecorder,
   useAudioRecorderState,
 } from "expo-audio";
-import { useLocalSearchParams } from "expo-router";
-import { useEffect, useState } from "react";
+import { router, useLocalSearchParams } from "expo-router";
+import { ComponentRef, useEffect, useMemo, useRef, useState } from "react";
 import {
   Alert,
+  KeyboardAvoidingView,
+  Platform,
   Pressable,
   ScrollView,
   StyleSheet,
   Text,
+  TextInput,
   View,
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 
+import { useAuth } from "@/context/AuthContext";
 import {
-  UserRole,
+  TextChatItem,
   useFotocopy,
+  UserRole,
   VoiceNoteItem,
 } from "@/context/fotocopy-context";
 
+type TimelineItem =
+  | { kind: "text"; createdAt: number; data: TextChatItem }
+  | { kind: "voice"; createdAt: number; data: VoiceNoteItem };
+
 function VoiceBubble({
   item,
+  isMine,
   activeUri,
   onSelectPlay,
 }: {
   item: VoiceNoteItem;
+  isMine: boolean;
   activeUri: string | null;
   onSelectPlay: (uri: string) => void;
 }) {
@@ -72,39 +70,39 @@ function VoiceBubble({
 
       onSelectPlay(item.uri);
       player.play();
-    } catch {
-      Alert.alert("Gagal Memutar", "Pesan suara tidak dapat diputar.");
+    } catch (err) {
+      console.log("ERROR PLAY VN:", err);
+      const message = err instanceof Error ? err.message : String(err);
+      Alert.alert("Gagal Memutar", message);
     }
   }
 
   return (
     <View
-      style={[
-        styles.bubble,
-        item.sender === "Client" ? styles.clientBubble : styles.adminBubble,
-      ]}
+      style={[styles.bubble, isMine ? styles.bubbleMine : styles.bubbleOther]}
     >
-      <View style={styles.bubbleHeader}>
-        <Text style={styles.senderText}>
-          {item.sender} • {item.senderName}
-        </Text>
-        <Text style={styles.timeText}>{item.timeLabel}</Text>
-      </View>
+      <Text style={[styles.senderTag, isMine && styles.senderTagMine]}>
+        {item.sender} • {item.senderName}
+      </Text>
 
-      <Pressable style={styles.playButton} onPress={handleTogglePlay}>
-        <Text style={styles.playButtonText}>
-          {isCurrentPlaying ? "⏸ Jeda" : "▶ Putar Voice Note"}
+      <Pressable
+        style={[styles.playButton, isMine && styles.playButtonMine]}
+        onPress={handleTogglePlay}
+      >
+        <Text
+          style={[styles.playButtonText, isMine && styles.playButtonTextMine]}
+        >
+          {isCurrentPlaying ? "⏸ Jeda Voice Note" : "▶ Putar Voice Note"}
         </Text>
       </Pressable>
 
-      <Text style={styles.uriText} numberOfLines={1}>
-        {item.uri}
+      <Text style={[styles.timeText, isMine && styles.timeTextMine]}>
+        {item.timeLabel}
       </Text>
     </View>
   );
 }
 
-// 1.2 EXPORT DEFAULT FUNCTION
 export default function ChatVoiceScreen() {
   const params = useLocalSearchParams<{ clientId?: string }>();
   const {
@@ -113,48 +111,96 @@ export default function ChatVoiceScreen() {
     clientAccounts,
     voiceNotes,
     addVoiceNote,
+    textChats,
+    addTextChat,
+    logout: logoutFotocopy,
   } = useFotocopy();
+  const { logout: logoutAuth } = useAuth();
 
-  // 2.1 STATE SECTION
+  const scrollRef = useRef<ComponentRef<typeof ScrollView>>(null);
+  const effectiveRole: UserRole = currentRole ?? "Client";
+
   const [selectedRoomClientId, setSelectedRoomClientId] = useState<string>(
     params.clientId || activeClientId || clientAccounts[0]?.id || "cli-1",
   );
-  const [senderRole, setSenderRole] = useState<UserRole>(
-    currentRole ?? "Client",
-  );
+  const [previousClientId, setPreviousClientId] = useState(params.clientId);
+  const [draftText, setDraftText] = useState("");
   const [activeUri, setActiveUri] = useState<string | null>(null);
   const [hasMicPermission, setHasMicPermission] = useState<boolean>(false);
 
-  const recorder = useAudioRecorder({
-    ...RecordingPresets.HIGH_QUALITY,
-    directory: "document",
-  });
+  if (params.clientId !== previousClientId) {
+    setPreviousClientId(params.clientId);
+    if (params.clientId) setSelectedRoomClientId(params.clientId);
+    else if (activeClientId && currentRole !== "Admin") {
+      setSelectedRoomClientId(activeClientId);
+    }
+  }
+
+  const recorder = useAudioRecorder(RecordingPresets.HIGH_QUALITY);
   const recorderState = useAudioRecorderState(recorder);
 
   const activeRoomClient =
     clientAccounts.find((c) => c.id === selectedRoomClientId) ??
     clientAccounts[0];
-  const roomMessages = voiceNotes.filter(
-    (v) => v.clientId === selectedRoomClientId,
-  );
 
-  // 2.2 FUNCTION SECTION
-  useEffect(() => {
-    if (params.clientId) {
-      setSelectedRoomClientId(params.clientId);
-    }
-  }, [params.clientId]);
+  const timeline = useMemo<TimelineItem[]>(() => {
+    const roomTexts: TimelineItem[] = textChats
+      .filter((m) => m.clientId === selectedRoomClientId)
+      .map((data, idx) => ({
+        kind: "text",
+        createdAt: Number(data.id.replace(/\D/g, "")) || idx,
+        data,
+      }));
+
+    const roomVoices: TimelineItem[] = voiceNotes
+      .filter((v) => v.clientId === selectedRoomClientId)
+      .map((data, idx) => ({
+        kind: "voice",
+        createdAt: Number(data.id.replace(/\D/g, "")) || idx,
+        data,
+      }));
+
+    return [...roomTexts, ...roomVoices].sort(
+      (a, b) => a.createdAt - b.createdAt,
+    );
+  }, [textChats, voiceNotes, selectedRoomClientId]);
 
   useEffect(() => {
     (async () => {
       try {
         const perm = await AudioModule.getRecordingPermissionsAsync();
         setHasMicPermission(perm.granted);
-      } catch {
+      } catch (err) {
+        console.log("ERROR CHECK MIC PERM:", err);
         setHasMicPermission(false);
       }
     })();
   }, []);
+
+  useEffect(() => {
+    scrollRef.current?.scrollToEnd({ animated: true });
+  }, [timeline.length]);
+
+  function handleBack() {
+    router.replace(effectiveRole === "Admin" ? "/admin-home" : "/client-home");
+  }
+
+  function handleLogout() {
+    logoutFotocopy();
+    void logoutAuth().catch((error) => {
+      const message = error instanceof Error ? error.message : String(error);
+      Alert.alert("Gagal Keluar", message);
+    });
+    router.replace("/");
+  }
+
+  function handleSendText() {
+    const trimmed = draftText.trim();
+    if (!trimmed) return;
+
+    addTextChat(selectedRoomClientId, effectiveRole, trimmed);
+    setDraftText("");
+  }
 
   async function ensureMicPermission(): Promise<boolean> {
     const perm = await AudioModule.requestRecordingPermissionsAsync();
@@ -162,7 +208,7 @@ export default function ChatVoiceScreen() {
     if (!perm.granted) {
       Alert.alert(
         "Izin Mikrofon Ditolak",
-        "Aktifkan izin mikrofon di pengaturan perangkat agar dapat mengirim voice note.",
+        "Aktifkan izin mikrofon di pengaturan HP agar bisa mengirim voice note.",
       );
       return false;
     }
@@ -182,8 +228,10 @@ export default function ChatVoiceScreen() {
 
       await recorder.prepareToRecordAsync();
       recorder.record();
-    } catch {
-      Alert.alert("Gagal Merekam", "Mikrofon tidak dapat mulai merekam.");
+    } catch (err) {
+      console.log("ERROR START RECORD:", err);
+      const message = err instanceof Error ? err.message : String(err);
+      Alert.alert("Gagal Merekam", message);
     }
   }
 
@@ -197,34 +245,70 @@ export default function ChatVoiceScreen() {
         return;
       }
 
-      addVoiceNote(selectedRoomClientId, senderRole, recordedUri);
-    } catch {
-      Alert.alert(
-        "Gagal Menghentikan",
-        "Terjadi kesalahan saat menyimpan rekaman.",
-      );
+      addVoiceNote(selectedRoomClientId, effectiveRole, recordedUri);
+    } catch (err) {
+      console.log("ERROR STOP RECORD:", err);
+      const message = err instanceof Error ? err.message : String(err);
+      Alert.alert("Gagal Menghentikan", message);
     }
   }
 
-  // 2.3 MAIN RENDER SECTION
   return (
-    <SafeAreaView style={styles.safeArea} edges={["bottom"]}>
-      <ScrollView contentContainerStyle={styles.container}>
-        <Text style={styles.title}>
-          Room Voice Note: {activeRoomClient?.name ?? "Client"}
-        </Text>
-        <Text style={styles.subtitle}>
-          Percakapan khusus (japri) antara Admin dan Client{" "}
-          {activeRoomClient?.name}. Pesan di room lain tidak tercampur.
-        </Text>
+    <SafeAreaView style={styles.safeArea} edges={["top", "bottom"]}>
+      <KeyboardAvoidingView
+        style={styles.flex}
+        behavior={Platform.OS === "ios" ? "padding" : undefined}
+        keyboardVerticalOffset={90}
+      >
+        <View style={styles.header}>
+          <View style={styles.headerTop}>
+            <View style={styles.headerLeft}>
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel={`Kembali ke ${effectiveRole === "Admin" ? "halaman Admin" : "halaman Client"}`}
+                style={styles.backBtn}
+                onPress={handleBack}
+              >
+                <Text style={styles.backBtnText}>←</Text>
+              </Pressable>
+              <View>
+                <Text style={styles.title}>
+                  {activeRoomClient?.name ?? "Client"}
+                </Text>
+                <Text style={styles.subtitle}>
+                  Room DM • Aktif sebagai {effectiveRole}
+                </Text>
+              </View>
+            </View>
 
-        {/* Admin dapat berpindah room antar Client */}
-        {currentRole === "Admin" && (
-          <View style={styles.roomSwitchBox}>
-            <Text style={styles.roomSwitchLabel}>
-              Pilih Room Client (Admin):
-            </Text>
-            <View style={styles.roomChips}>
+            <View style={styles.headerRight}>
+              <View
+                style={[
+                  styles.micBadge,
+                  hasMicPermission ? styles.micBadgeOk : styles.micBadgeNo,
+                ]}
+              >
+                <Text style={styles.micBadgeText}>
+                  {hasMicPermission ? "Mic Aktif" : "Mic Belum"}
+                </Text>
+              </View>
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="Keluar dari akun"
+                style={styles.logoutBtn}
+                onPress={() => void handleLogout()}
+              >
+                <Text style={styles.logoutText}>Keluar</Text>
+              </Pressable>
+            </View>
+          </View>
+
+          {effectiveRole === "Admin" && (
+            <ScrollView
+              horizontal
+              showsHorizontalScrollIndicator={false}
+              contentContainerStyle={styles.roomChips}
+            >
               {clientAccounts.map((cli) => {
                 const active = cli.id === selectedRoomClientId;
                 return (
@@ -244,116 +328,174 @@ export default function ChatVoiceScreen() {
                   </Pressable>
                 );
               })}
-            </View>
-          </View>
-        )}
-
-        <View style={styles.statusBox}>
-          <Text style={styles.statusLabel}>Status Izin Mikrofon:</Text>
-          <Text
-            style={[
-              styles.statusValue,
-              { color: hasMicPermission ? "#15803D" : "#B91C1C" },
-            ]}
-          >
-            {hasMicPermission ? "Diizinkan (Granted)" : "Belum Diizinkan"}
-          </Text>
-        </View>
-
-        <View style={styles.roleRow}>
-          <Pressable
-            style={[
-              styles.roleButton,
-              senderRole === "Client" && styles.roleButtonActive,
-            ]}
-            onPress={() => setSenderRole("Client")}
-          >
-            <Text
-              style={[
-                styles.roleText,
-                senderRole === "Client" && styles.roleTextActive,
-              ]}
-            >
-              Kirim sebagai: {activeRoomClient?.name ?? "Client"}
-            </Text>
-          </Pressable>
-
-          <Pressable
-            style={[
-              styles.roleButton,
-              senderRole === "Admin" && styles.roleButtonActiveAdmin,
-            ]}
-            onPress={() => setSenderRole("Admin")}
-          >
-            <Text
-              style={[
-                styles.roleText,
-                senderRole === "Admin" && styles.roleTextActive,
-              ]}
-            >
-              Kirim sebagai: Admin
-            </Text>
-          </Pressable>
-        </View>
-
-        {!recorderState.isRecording ? (
-          <Pressable style={styles.recordButton} onPress={startRecording}>
-            <Text style={styles.actionText}>
-              🎙 Mulai Rekam di Room {activeRoomClient?.name} ({senderRole})
-            </Text>
-          </Pressable>
-        ) : (
-          <Pressable style={styles.stopButton} onPress={stopAndSendRecording}>
-            <Text style={styles.actionText}>
-              ⏹ Stop & Kirim ke Room {activeRoomClient?.name}
-            </Text>
-          </Pressable>
-        )}
-
-        <View style={styles.chatList}>
-          <Text style={styles.sectionTitle}>
-            Riwayat Voice Note Room ({roomMessages.length})
-          </Text>
-
-          {roomMessages.length === 0 ? (
-            <Text style={styles.emptyText}>
-              Belum ada pesan suara di room {activeRoomClient?.name}.
-            </Text>
-          ) : (
-            roomMessages.map((item) => (
-              <VoiceBubble
-                key={item.id}
-                item={item}
-                activeUri={activeUri}
-                onSelectPlay={(uri) => setActiveUri(uri)}
-              />
-            ))
+            </ScrollView>
           )}
         </View>
-      </ScrollView>
+
+        <ScrollView
+          ref={scrollRef}
+          style={styles.flex}
+          contentContainerStyle={styles.chatArea}
+          onContentSizeChange={() =>
+            scrollRef.current?.scrollToEnd({ animated: true })
+          }
+        >
+          {timeline.length === 0 ? (
+            <Text style={styles.emptyText}>
+              Belum ada pesan di room {activeRoomClient?.name}. Ketik pesan atau
+              tekan tombol mikrofon di bawah.
+            </Text>
+          ) : (
+            timeline.map((entry) => {
+              const isMine = entry.data.sender === effectiveRole;
+
+              if (entry.kind === "voice") {
+                return (
+                  <VoiceBubble
+                    key={entry.data.id}
+                    item={entry.data}
+                    isMine={isMine}
+                    activeUri={activeUri}
+                    onSelectPlay={(uri) => setActiveUri(uri)}
+                  />
+                );
+              }
+
+              return (
+                <View
+                  key={entry.data.id}
+                  style={[
+                    styles.bubble,
+                    isMine ? styles.bubbleMine : styles.bubbleOther,
+                  ]}
+                >
+                  <Text
+                    style={[styles.senderTag, isMine && styles.senderTagMine]}
+                  >
+                    {entry.data.sender} • {entry.data.senderName}
+                  </Text>
+                  <Text
+                    style={[
+                      styles.messageText,
+                      isMine && styles.messageTextMine,
+                    ]}
+                  >
+                    {entry.data.text}
+                  </Text>
+                  <Text
+                    style={[styles.timeText, isMine && styles.timeTextMine]}
+                  >
+                    {entry.data.timeLabel}
+                  </Text>
+                </View>
+              );
+            })
+          )}
+        </ScrollView>
+
+        <View style={styles.composer}>
+          <TextInput
+            style={styles.input}
+            placeholder={
+              recorderState.isRecording
+                ? "Sedang merekam voice note..."
+                : `Tulis pesan sebagai ${effectiveRole}...`
+            }
+            placeholderTextColor="#94A3B8"
+            value={draftText}
+            onChangeText={setDraftText}
+            editable={!recorderState.isRecording}
+            multiline
+          />
+
+          {recorderState.isRecording ? (
+            <Pressable style={styles.stopBtn} onPress={stopAndSendRecording}>
+              <Text style={styles.composerBtnText}>⏹</Text>
+            </Pressable>
+          ) : draftText.trim().length > 0 ? (
+            <Pressable style={styles.sendBtn} onPress={handleSendText}>
+              <Text style={styles.composerBtnText}>Kirim</Text>
+            </Pressable>
+          ) : (
+            <Pressable style={styles.micBtn} onPress={startRecording}>
+              <Text style={styles.composerBtnText}>🎙</Text>
+            </Pressable>
+          )}
+        </View>
+      </KeyboardAvoidingView>
     </SafeAreaView>
   );
 }
 
-// 1.3 STYLESHEET SECTION
 const styles = StyleSheet.create({
+  flex: { flex: 1 },
   safeArea: { flex: 1, backgroundColor: "#F8FAFC" },
-  container: { padding: 20, gap: 12 },
-  title: { fontSize: 22, fontWeight: "800", color: "#0F172A" },
-  subtitle: { fontSize: 13, color: "#475569", lineHeight: 19 },
-  roomSwitchBox: {
+  header: {
     backgroundColor: "#FFFFFF",
-    padding: 12,
-    borderRadius: 10,
-    borderWidth: 1,
-    borderColor: "#E2E8F0",
-    gap: 8,
+    paddingHorizontal: 16,
+    paddingTop: 12,
+    paddingBottom: 10,
+    borderBottomWidth: 1,
+    borderBottomColor: "#E2E8F0",
+    gap: 10,
   },
-  roomSwitchLabel: { fontSize: 12, fontWeight: "700", color: "#334155" },
-  roomChips: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
+  headerTop: {
+    flexDirection: "row",
+    justifyContent: "space-between",
+    alignItems: "center",
+  },
+  headerLeft: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 10,
+    flexShrink: 1,
+  },
+  headerRight: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 6,
+  },
+  backBtn: {
+    width: 48,
+    height: 48,
+    borderRadius: 10,
+    backgroundColor: "#F1F5F9",
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  backBtnText: {
+    fontSize: 18,
+    fontWeight: "800",
+    color: "#0F172A",
+  },
+  title: { fontSize: 17, fontWeight: "800", color: "#0F172A" },
+  subtitle: { fontSize: 12, color: "#64748B", marginTop: 1 },
+  micBadge: {
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+    borderRadius: 99,
+  },
+  micBadgeOk: { backgroundColor: "#DCFCE7" },
+  micBadgeNo: { backgroundColor: "#FEE2E2" },
+  micBadgeText: { fontSize: 11, fontWeight: "700", color: "#0F172A" },
+  logoutBtn: {
+    minWidth: 84,
+    minHeight: 48,
+    paddingHorizontal: 12,
+    borderRadius: 99,
+    backgroundColor: "#FEE2E2",
+    justifyContent: "center",
+    alignItems: "center",
+  },
+  logoutText: {
+    fontSize: 11,
+    fontWeight: "700",
+    color: "#B91C1C",
+  },
+  roomChips: { gap: 8, paddingVertical: 2 },
   roomChip: {
     paddingHorizontal: 12,
-    paddingVertical: 7,
+    paddingVertical: 6,
     borderRadius: 99,
     borderWidth: 1,
     borderColor: "#CBD5E1",
@@ -362,66 +504,102 @@ const styles = StyleSheet.create({
   roomChipActive: { backgroundColor: "#1E3A8A", borderColor: "#1E3A8A" },
   roomChipText: { fontSize: 12, fontWeight: "700", color: "#334155" },
   roomChipTextActive: { color: "#FFFFFF" },
-  statusBox: {
-    flexDirection: "row",
-    justifyContent: "space-between",
-    alignItems: "center",
+  chatArea: {
+    padding: 16,
+    gap: 10,
+    flexGrow: 1,
+  },
+  emptyText: {
+    textAlign: "center",
+    color: "#64748B",
+    fontSize: 13,
+    fontStyle: "italic",
+    marginTop: 40,
+    paddingHorizontal: 20,
+  },
+  bubble: {
+    maxWidth: "80%",
+    paddingHorizontal: 14,
+    paddingVertical: 10,
+    borderRadius: 16,
+    gap: 6,
+  },
+  bubbleMine: {
+    alignSelf: "flex-end",
+    backgroundColor: "#0F766E",
+    borderBottomRightRadius: 4,
+  },
+  bubbleOther: {
+    alignSelf: "flex-start",
     backgroundColor: "#FFFFFF",
-    padding: 12,
-    borderRadius: 10,
     borderWidth: 1,
     borderColor: "#E2E8F0",
+    borderBottomLeftRadius: 4,
   },
-  statusLabel: { fontSize: 13, fontWeight: "600", color: "#334155" },
-  statusValue: { fontSize: 13, fontWeight: "700" },
-  roleRow: { flexDirection: "row", gap: 8 },
-  roleButton: {
-    flex: 1,
-    paddingVertical: 10,
+  senderTag: { fontSize: 11, fontWeight: "700", color: "#475569" },
+  senderTagMine: { color: "#CCFBF1" },
+  messageText: { fontSize: 15, color: "#0F172A", lineHeight: 20 },
+  messageTextMine: { color: "#FFFFFF" },
+  playButton: {
+    backgroundColor: "#0F172A",
+    paddingVertical: 8,
     paddingHorizontal: 12,
     borderRadius: 10,
-    borderWidth: 1,
-    borderColor: "#CBD5E1",
-    backgroundColor: "#FFFFFF",
-    alignItems: "center",
-  },
-  roleButtonActive: { backgroundColor: "#1E3A8A", borderColor: "#1E3A8A" },
-  roleButtonActiveAdmin: { backgroundColor: "#0F766E", borderColor: "#0F766E" },
-  roleText: { fontSize: 13, fontWeight: "700", color: "#334155" },
-  roleTextActive: { color: "#FFFFFF" },
-  recordButton: {
-    backgroundColor: "#DC2626",
-    paddingVertical: 14,
-    borderRadius: 10,
-    alignItems: "center",
-  },
-  stopButton: {
-    backgroundColor: "#0F172A",
-    paddingVertical: 14,
-    borderRadius: 10,
-    alignItems: "center",
-  },
-  actionText: { color: "#FFFFFF", fontWeight: "700", fontSize: 14 },
-  chatList: { marginTop: 8, gap: 10 },
-  sectionTitle: { fontSize: 16, fontWeight: "700", color: "#0F172A" },
-  emptyText: { fontSize: 13, color: "#64748B", fontStyle: "italic" },
-  bubble: { padding: 14, borderRadius: 12, borderWidth: 1, gap: 8 },
-  clientBubble: { backgroundColor: "#EFF6FF", borderColor: "#BFDBFE" },
-  adminBubble: { backgroundColor: "#F0FDFA", borderColor: "#99F6E4" },
-  bubbleHeader: {
-    flexDirection: "row",
-    justifyContent: "space-between",
-    alignItems: "center",
-  },
-  senderText: { fontSize: 14, fontWeight: "800", color: "#0F172A" },
-  timeText: { fontSize: 12, color: "#64748B" },
-  playButton: {
-    backgroundColor: "#1E293B",
-    paddingVertical: 10,
-    paddingHorizontal: 14,
-    borderRadius: 8,
     alignSelf: "flex-start",
   },
+  playButtonMine: { backgroundColor: "#FFFFFF" },
   playButtonText: { color: "#FFFFFF", fontWeight: "700", fontSize: 13 },
-  uriText: { fontSize: 11, color: "#475569" },
+  playButtonTextMine: { color: "#0F766E" },
+  timeText: {
+    fontSize: 10,
+    color: "#64748B",
+    alignSelf: "flex-end",
+  },
+  timeTextMine: { color: "#CCFBF1" },
+  composer: {
+    flexDirection: "row",
+    alignItems: "flex-end",
+    gap: 8,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+    backgroundColor: "#FFFFFF",
+    borderTopWidth: 1,
+    borderTopColor: "#E2E8F0",
+  },
+  input: {
+    flex: 1,
+    minHeight: 42,
+    maxHeight: 110,
+    backgroundColor: "#F1F5F9",
+    borderRadius: 20,
+    paddingHorizontal: 16,
+    paddingVertical: 10,
+    fontSize: 14,
+    color: "#0F172A",
+  },
+  sendBtn: {
+    backgroundColor: "#1E3A8A",
+    paddingHorizontal: 16,
+    height: 42,
+    borderRadius: 21,
+    justifyContent: "center",
+    alignItems: "center",
+  },
+  micBtn: {
+    backgroundColor: "#DC2626",
+    width: 42,
+    height: 42,
+    borderRadius: 21,
+    justifyContent: "center",
+    alignItems: "center",
+  },
+  stopBtn: {
+    backgroundColor: "#0F172A",
+    width: 42,
+    height: 42,
+    borderRadius: 21,
+    justifyContent: "center",
+    alignItems: "center",
+  },
+  composerBtnText: { color: "#FFFFFF", fontWeight: "700", fontSize: 14 },
 });

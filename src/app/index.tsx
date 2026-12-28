@@ -158,6 +158,13 @@ export default function LoginScreen() {
             <Text style={styles.btnText}>🛡️ Masuk sebagai Admin</Text>
           </Pressable>
         </View>
+
+        <Pressable
+          style={styles.notificationBtn}
+          onPress={() => router.push("/notif-test")}
+        >
+          <Text style={styles.notificationBtnText}>🔔 Tes Modul 6: Notifikasi</Text>
+        </Pressable>
       </ScrollView>
     </SafeAreaView>
   );
@@ -245,5 +252,14 @@ const styles = StyleSheet.create({
     borderRadius: 14,
     alignItems: "center",
   },
+  notificationBtn: {
+    borderWidth: 1,
+    borderColor: "#254EDB",
+    paddingVertical: 12,
+    borderRadius: 14,
+    alignItems: "center",
+    backgroundColor: "#EEF2FF",
+  },
+  notificationBtnText: { color: "#254EDB", fontSize: 14, fontWeight: "700" },
   btnText: { color: "#FFFFFF", fontSize: 14, fontWeight: "700" },
 });
