@@ -1,10 +1,14 @@
+import "../utils/notifications";
+
 import * as Notifications from "expo-notifications";
 import { Slot, usePathname, useRouter } from "expo-router";
+import { StatusBar } from "expo-status-bar";
 import { useCallback, useEffect, useLayoutEffect, useRef } from "react";
 import { Platform } from "react-native";
 
 import { AuthProvider } from "../context/AuthContext";
 import { FotocopyProvider } from "../context/fotocopy-context";
+import { ThemeProvider, useTheme } from "../context/ThemeContext";
 
 type NotificationScreen =
   | "/"
@@ -21,18 +25,8 @@ function isNotificationScreen(screen: unknown): screen is NotificationScreen {
   );
 }
 
-if (Platform.OS !== "web") {
-  Notifications.setNotificationHandler({
-    handleNotification: async () => ({
-      shouldPlaySound: true,
-      shouldSetBadge: false,
-      shouldShowBanner: true,
-      shouldShowList: true,
-    }),
-  });
-}
-
 function RootNavigation() {
+  const { theme } = useTheme();
   const router = useRouter();
   const pathname = usePathname();
   const handledNotificationIds = useRef(new Set<string>());
@@ -107,15 +101,22 @@ function RootNavigation() {
     };
   }, [routeFromNotification]);
 
-  return <Slot />;
+  return (
+    <>
+      <StatusBar style={theme === "dark" ? "light" : "dark"} />
+      <Slot />
+    </>
+  );
 }
 
 export default function RootLayout() {
   return (
-    <AuthProvider>
-      <FotocopyProvider>
-        <RootNavigation />
-      </FotocopyProvider>
-    </AuthProvider>
+    <ThemeProvider>
+      <AuthProvider>
+        <FotocopyProvider>
+          <RootNavigation />
+        </FotocopyProvider>
+      </AuthProvider>
+    </ThemeProvider>
   );
 }

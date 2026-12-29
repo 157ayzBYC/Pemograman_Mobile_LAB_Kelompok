@@ -1,283 +1,285 @@
-import { useEffect, useState } from "react";
-import * as Clipboard from "expo-clipboard";
+import { Ionicons } from "@expo/vector-icons";
+import { router } from "expo-router";
+import { useState } from "react";
+import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
+import { SafeAreaView } from "react-native-safe-area-context";
+
+import { useTheme } from "@/context/ThemeContext";
 import {
-  Alert,
-  Pressable,
-  ScrollView,
-  StyleSheet,
-  Text,
-  View,
-} from "react-native";
-import {
-  cancelAllScheduledOrderNotifications,
-  cancelScheduledOrderNotification,
+  EXPO_GO_ANDROID_PUSH_MESSAGE,
+  isExpoGoAndroid,
   registerForPushNotificationsAsync,
-  scheduleDailyOrderNotification,
-  sendLocalOrderNotification,
-} from "../lib/notificationService";
+  sendLocalTestNotification,
+} from "../utils/notifications";
 
 export default function NotifTestScreen() {
+  const { colors } = useTheme();
   const [token, setToken] = useState<string | null>(null);
-  const [status, setStatus] = useState("Lagi cek izin notif...");
-  const [loading, setLoading] = useState(true);
-  const [scheduledId, setScheduledId] = useState<string | null>(null);
+  const [status, setStatus] = useState(
+    "Pilih aksi untuk mulai mengetes notifikasi.",
+  );
+  const [activeAction, setActiveAction] = useState<"token" | "local" | null>(
+    null,
+  );
 
-  const loadToken = async () => {
-    setLoading(true);
-    setStatus("Lagi cek izin notif...");
+  const handleBack = () => {
+    if (router.canGoBack()) {
+      router.back();
+    } else {
+      router.replace("/");
+    }
+  };
+
+  const handleGenerateToken = async () => {
+    setActiveAction("token");
+    setStatus("Meminta izin dan membuat Expo Push Token...");
     try {
-      const res = await registerForPushNotificationsAsync();
-      setToken(res.token);
-      setStatus(res.status);
+      const generatedToken = await registerForPushNotificationsAsync();
+      setToken(generatedToken);
+      setStatus(
+        generatedToken
+          ? "Expo Push Token berhasil dibuat."
+          : isExpoGoAndroid
+            ? EXPO_GO_ANDROID_PUSH_MESSAGE
+            : "Token tidak tersedia. Periksa izin notifikasi atau jalankan di perangkat.",
+      );
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
       setToken(null);
-      setStatus(`Gagal memeriksa token: ${message}`);
+      setStatus(`Gagal membuat token: ${message}`);
     } finally {
-      setLoading(false);
+      setActiveAction(null);
     }
   };
 
-  useEffect(() => {
-    let isActive = true;
-    registerForPushNotificationsAsync()
-      .then((res) => {
-        if (!isActive) return;
-        setToken(res.token);
-        setStatus(res.status);
-      })
-      .catch((error) => {
-        if (!isActive) return;
-        const message = error instanceof Error ? error.message : String(error);
-        setToken(null);
-        setStatus(`Gagal memeriksa token: ${message}`);
-      })
-      .finally(() => {
-        if (isActive) setLoading(false);
-      });
-
-    return () => {
-      isActive = false;
-    };
-  }, []);
-
-  const handleInstant = async () => {
+  const handleLocalTest = async () => {
+    setActiveAction("local");
+    setStatus("Menjadwalkan notifikasi lokal...");
     try {
-      await sendLocalOrderNotification(
-        "Pesanan Beres!",
-        "Dokumen kamu udah kelar dicetak, gas ambil di kasir.",
-        "/client-home",
-      );
-      Alert.alert("Berhasil", "Notifikasi lokal instan dikirim.");
+      await sendLocalTestNotification();
+      setStatus("Notifikasi lokal dijadwalkan untuk 2 detik lagi.");
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
-      Alert.alert("Gagal Mengirim Notifikasi", message);
-    }
-  };
-
-  const handleScheduled = async () => {
-    try {
-      const identifier = await sendLocalOrderNotification(
-        "Jangan Lupa Ambil!",
-        "Hasil fotocopy kamu udah nungguin nih di toko.",
-        "/client-home",
-        5,
-      );
-      setScheduledId(identifier);
-      Alert.alert(
-        "Sip, udah dijadwalin!",
-        "Coba minimize app-nya, notif bakal muncul dalam 5 detik.",
-      );
-    } catch (error) {
-      const message = error instanceof Error ? error.message : String(error);
-      Alert.alert("Gagal Menjadwalkan", message);
-    }
-  };
-
-  const handleDaily = async () => {
-    try {
-      const identifier = await scheduleDailyOrderNotification(
-        "Pengingat PrintEase",
-        "Cek pesanan dan dokumen kamu di PrintEase Studio.",
-      );
-      setScheduledId(identifier);
-      Alert.alert(
-        "Pengingat Harian Aktif",
-        "Notifikasi akan muncul setiap hari pukul 08.00.",
-      );
-    } catch (error) {
-      const message = error instanceof Error ? error.message : String(error);
-      Alert.alert("Gagal Menjadwalkan", message);
-    }
-  };
-
-  const handleCancelScheduled = async () => {
-    if (!scheduledId) {
-      Alert.alert("Tidak Ada Jadwal", "Jadwalkan notifikasi terlebih dahulu.");
-      return;
-    }
-
-    try {
-      await cancelScheduledOrderNotification(scheduledId);
-      setScheduledId(null);
-      Alert.alert("Berhasil", "Notifikasi terjadwal tersebut dibatalkan.");
-    } catch (error) {
-      const message = error instanceof Error ? error.message : String(error);
-      Alert.alert("Gagal Membatalkan", message);
-    }
-  };
-
-  const handleCancelAllScheduled = async () => {
-    try {
-      await cancelAllScheduledOrderNotifications();
-      setScheduledId(null);
-      Alert.alert("Berhasil", "Semua notifikasi terjadwal dibatalkan.");
-    } catch (error) {
-      const message = error instanceof Error ? error.message : String(error);
-      Alert.alert("Gagal Membatalkan", message);
-    }
-  };
-
-  const handleCopyToken = async () => {
-    if (!token) {
-      Alert.alert("Token Belum Tersedia", "Periksa status izin dan token dulu.");
-      return;
-    }
-
-    try {
-      await Clipboard.setStringAsync(token, {
-        android: { isSensitive: true },
-      });
-      Alert.alert(
-        "Token Disalin",
-        "Tempel token di https://expo.dev/notifications untuk tes push.",
-      );
-    } catch (error) {
-      const message = error instanceof Error ? error.message : String(error);
-      Alert.alert("Gagal Menyalin Token", message);
+      setStatus(`Gagal menjadwalkan notifikasi: ${message}`);
+    } finally {
+      setActiveAction(null);
     }
   };
 
   return (
-    <ScrollView contentContainerStyle={styles.container}>
-      <Text style={styles.title}>Tes Modul 6: Notifikasi</Text>
-
-      <View style={styles.card}>
-        <Text style={styles.label}>Status Izin</Text>
-        <Text style={styles.value}>{status}</Text>
-
-        <Text style={[styles.label, { marginTop: 12 }]}>ExponentPushToken</Text>
-        <Text style={styles.token} selectable>
-          {token ?? "Belum ada token nih"}
-        </Text>
+    <SafeAreaView
+      style={[styles.safeArea, { backgroundColor: colors.bg }]}
+      edges={["top", "bottom"]}
+    >
+      <View style={styles.topBar}>
         <Pressable
-          style={[styles.button, styles.buttonOutline]}
-          onPress={handleCopyToken}
+          accessibilityRole="button"
+          accessibilityLabel="Kembali"
+          hitSlop={8}
+          style={({ pressed }) => [styles.backBtn, pressed && styles.pressed]}
+          onPress={handleBack}
         >
-          <Text style={styles.buttonText}>Salin ExponentPushToken</Text>
+          <Ionicons name="arrow-back" size={22} color={colors.text} />
         </Pressable>
+        <Text style={[styles.topBarTitle, { color: colors.text }]}>
+          Tes Notifikasi
+        </Text>
+        <View style={styles.spacer} />
       </View>
 
-      <Pressable
-        style={[styles.button, styles.buttonOutline]}
-        onPress={() => void loadToken()}
-        disabled={loading}
-      >
-        <Text style={styles.buttonText}>
-          {loading ? "Lagi ngecek..." : "Cek Ulang Token"}
-        </Text>
-      </Pressable>
+      <ScrollView contentContainerStyle={styles.container}>
+        <View style={styles.inner}>
+          <Text style={[styles.title, { color: colors.text }]}>
+            Diagnostik Notifikasi
+          </Text>
+          <Text style={[styles.subtitle, { color: colors.textMuted }]}>
+            Uji izin push token Expo dan notifikasi lokal PrintEase Studio.
+          </Text>
 
-      <Pressable style={styles.button} onPress={handleInstant}>
-        <Text style={styles.buttonText}>Tes Notif Instan</Text>
-      </Pressable>
+          <View
+            style={[
+              styles.card,
+              {
+                borderColor: colors.border,
+                backgroundColor: colors.surface,
+              },
+            ]}
+          >
+            <Text style={[styles.label, { color: colors.textMuted }]}>
+              Status
+            </Text>
+            <Text style={[styles.status, { color: colors.success }]}>
+              {status}
+            </Text>
+            <View
+              style={[styles.divider, { backgroundColor: colors.border }]}
+            />
+            <Text style={[styles.label, { color: colors.textMuted }]}>
+              Expo Push Token
+            </Text>
+            <Text
+              style={[
+                styles.token,
+                {
+                  color: colors.text,
+                  backgroundColor: colors.inputBg,
+                  borderColor: colors.border,
+                },
+              ]}
+              selectable
+            >
+              {token ?? "Token belum dibuat"}
+            </Text>
+            <Text style={[styles.hint, { color: colors.textMuted }]}>
+              Salin token untuk menguji push di expo.dev/notifications.
+            </Text>
+          </View>
 
-      <Pressable
-        style={[styles.button, styles.buttonSecondary]}
-        onPress={handleScheduled}
-      >
-        <Text style={styles.buttonText}>Tes Notif 5 Detik</Text>
-      </Pressable>
+          <Pressable
+            accessibilityRole="button"
+            disabled={activeAction !== null}
+            onPress={() => void handleGenerateToken()}
+            style={({ pressed }) => [
+              styles.button,
+              { backgroundColor: colors.accent },
+              activeAction !== null && styles.buttonDisabled,
+              pressed && styles.pressed,
+            ]}
+          >
+            <Text style={styles.buttonText}>
+              {activeAction === "token"
+                ? "Membuat token..."
+                : "Generate Expo Push Token"}
+            </Text>
+          </Pressable>
 
-      <Pressable
-        style={[styles.button, styles.buttonSecondary]}
-        onPress={handleDaily}
-      >
-        <Text style={styles.buttonText}>Jadwalkan Harian (08.00)</Text>
-      </Pressable>
-
-      <Pressable
-        style={[styles.button, styles.buttonOutline]}
-        onPress={handleCancelScheduled}
-      >
-        <Text style={styles.buttonText}>Batalkan Jadwal Terakhir</Text>
-      </Pressable>
-
-      <Pressable
-        style={[styles.button, styles.buttonOutline]}
-        onPress={handleCancelAllScheduled}
-      >
-        <Text style={styles.buttonText}>Batalkan Semua Jadwal</Text>
-      </Pressable>
-    </ScrollView>
+          <Pressable
+            accessibilityRole="button"
+            disabled={activeAction !== null}
+            onPress={() => void handleLocalTest()}
+            style={({ pressed }) => [
+              styles.button,
+              styles.secondaryButton,
+              {
+                backgroundColor: colors.surface,
+                borderColor: colors.border,
+              },
+              activeAction !== null && styles.buttonDisabled,
+              pressed && styles.pressed,
+            ]}
+          >
+            <Text style={[styles.secondaryButtonText, { color: colors.text }]}>
+              {activeAction === "local"
+                ? "Menjadwalkan..."
+                : "Tes Notifikasi Lokal (2 detik)"}
+            </Text>
+          </Pressable>
+        </View>
+      </ScrollView>
+    </SafeAreaView>
   );
 }
 
 const styles = StyleSheet.create({
+  safeArea: {
+    flex: 1,
+  },
+  topBar: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    paddingHorizontal: 20,
+    paddingTop: 10,
+    paddingBottom: 6,
+  },
+  backBtn: {
+    width: 40,
+    height: 40,
+    borderRadius: 10,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  topBarTitle: {
+    fontSize: 15,
+    fontWeight: "700",
+  },
+  spacer: {
+    width: 40,
+  },
   container: {
     flexGrow: 1,
     padding: 20,
-    backgroundColor: "#0f172a",
-    justifyContent: "center",
-    gap: 16,
+  },
+  inner: {
+    width: "100%",
+    maxWidth: 460,
+    alignSelf: "center",
+    gap: 14,
   },
   title: {
-    fontSize: 22,
-    fontWeight: "700",
-    color: "#f8fafc",
+    fontSize: 26,
+    fontWeight: "800",
+    letterSpacing: -0.5,
+  },
+  subtitle: {
+    fontSize: 14,
+    lineHeight: 20,
+    marginBottom: 4,
   },
   card: {
-    backgroundColor: "rgba(30, 41, 59, 0.85)",
+    gap: 8,
+    padding: 18,
     borderRadius: 14,
-    padding: 16,
     borderWidth: 1,
-    borderColor: "rgba(148, 163, 184, 0.2)",
+  },
+  divider: {
+    height: 1,
+    marginVertical: 6,
   },
   label: {
     fontSize: 12,
-    color: "#94a3b8",
-    textTransform: "uppercase",
-    letterSpacing: 0.5,
-  },
-  value: {
-    fontSize: 15,
-    color: "#38bdf8",
     fontWeight: "600",
-    marginTop: 4,
+  },
+  status: {
+    fontSize: 14,
+    fontWeight: "600",
+    lineHeight: 20,
   },
   token: {
-    fontSize: 13,
-    color: "#e2e8f0",
-    marginTop: 4,
     fontFamily: "monospace",
+    fontSize: 13,
+    padding: 12,
+    borderRadius: 10,
+    borderWidth: 1,
+  },
+  hint: {
+    fontSize: 12,
+    lineHeight: 18,
   },
   button: {
-    backgroundColor: "#0284c7",
-    paddingVertical: 14,
-    borderRadius: 12,
+    height: 50,
     alignItems: "center",
+    justifyContent: "center",
+    borderRadius: 12,
   },
-  buttonSecondary: {
-    backgroundColor: "#334155",
-  },
-  buttonOutline: {
-    backgroundColor: "transparent",
+  secondaryButton: {
     borderWidth: 1,
-    borderColor: "#38bdf8",
+  },
+  buttonDisabled: {
+    opacity: 0.55,
   },
   buttonText: {
-    color: "#f8fafc",
+    color: "#FFFFFF",
     fontSize: 15,
-    fontWeight: "600",
+    fontWeight: "700",
+    textAlign: "center",
+  },
+  secondaryButtonText: {
+    fontSize: 15,
+    fontWeight: "700",
+    textAlign: "center",
+  },
+  pressed: {
+    opacity: 0.8,
   },
 });

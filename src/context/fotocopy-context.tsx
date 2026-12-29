@@ -1,5 +1,7 @@
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import React, { createContext, useContext, useEffect, useState } from "react";
+import { supabase } from "../lib/supabase";
+import { sendAppNotification } from "../utils/notifications";
 
 export type UserRole = "Client" | "Admin";
 export type ServiceType = "Print" | "Scan" | "Fotocopy";
@@ -90,6 +92,8 @@ interface FotocopyContextValue {
   submitDocumentOrder: (
     order: Omit<DocumentOrder, "id" | "status" | "createdAt">,
   ) => void;
+  deleteOrder: (orderId: string) => Promise<void>;
+  clearAllOrders: (clientId?: string) => Promise<void>;
   updateOrderStatus: (id: string, status: DocumentOrder["status"]) => void;
 
   voiceNotes: VoiceNoteItem[];
@@ -164,6 +168,8 @@ const FALLBACK_CONTEXT: FotocopyContextValue = {
   restockAtkItem: () => {},
   orders: INITIAL_ORDERS,
   submitDocumentOrder: () => {},
+  deleteOrder: async () => {},
+  clearAllOrders: async () => {},
   updateOrderStatus: () => {},
   voiceNotes: [],
   addVoiceNote: () => {},
@@ -347,6 +353,13 @@ export function FotocopyProvider({ children }: { children: React.ReactNode }) {
 
     setAtkPurchases((prev) => [record, ...prev]);
 
+    if (currentRole === "Client" || currentRole === null) {
+      void sendAppNotification(
+        "PrintEase Studio",
+        "Pesanan ATK kamu berhasil dikirim.",
+      );
+    }
+
     return {
       ok: true,
       message: `Berhasil membeli ${qty}x ${target.name}. Tercatat di riwayat pembelian Admin.`,
@@ -362,7 +375,7 @@ export function FotocopyProvider({ children }: { children: React.ReactNode }) {
     );
   }
 
-  function submitDocumentOrder(
+  async function submitDocumentOrder(
     order: Omit<DocumentOrder, "id" | "status" | "createdAt">,
   ) {
     const newOrder: DocumentOrder = {
@@ -371,16 +384,104 @@ export function FotocopyProvider({ children }: { children: React.ReactNode }) {
       status: "Menunggu Diproses",
       createdAt: formatNowTime(),
     };
+
+    const noteParts = order.note.split("•").map((part) => part.trim());
+    const colorMode = /warna|color/i.test(order.note)
+      ? "Color"
+      : "Black & White";
+
+    try {
+      const { error } = await supabase.from("orders").insert({
+        customer_name: order.clientName,
+        paper_type: noteParts[0] || "A4",
+        color_mode: colorMode,
+      });
+
+      if (error) {
+        console.log("[Supabase] orders insert failed:", error.message);
+      } else {
+        console.log("[Supabase] orders insert succeeded");
+      }
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      console.log("[Supabase] orders insert failed:", message);
+    }
+
     setOrders((prev) => [newOrder, ...prev]);
+    if (currentRole !== "Admin") {
+      void sendAppNotification(
+        "PrintEase Studio",
+        `Pesanan ${order.serviceType} kamu berhasil dikirim dan menunggu diproses.`,
+      );
+    }
+  }
+
+  async function deleteOrder(orderId: string) {
+    setOrders((prev) => prev.filter((order) => order.id !== orderId));
+
+    try {
+      const { error } = await supabase
+        .from("orders")
+        .delete()
+        .eq("id", orderId);
+
+      if (error) {
+        console.log("[Supabase] orders delete failed:", error.message);
+      }
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      console.log("[Supabase] orders delete failed:", message);
+    }
+  }
+
+  async function clearAllOrders(clientId?: string) {
+    const ordersToDelete = clientId
+      ? orders.filter((order) => order.clientId === clientId)
+      : orders;
+    const orderIds = ordersToDelete.map((order) => order.id);
+
+    setOrders((prev) => prev.filter((order) => !orderIds.includes(order.id)));
+    if (orderIds.length === 0) return;
+
+    try {
+      const { error } = await supabase
+        .from("orders")
+        .delete()
+        .in("id", orderIds);
+
+      if (error) {
+        console.log("[Supabase] orders delete failed:", error.message);
+      }
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      console.log("[Supabase] orders delete failed:", message);
+    }
   }
 
   function updateOrderStatus(id: string, status: DocumentOrder["status"]) {
+    const existingOrder = orders.find((order) => order.id === id);
     setOrders((prev) =>
       prev.map((ord) => (ord.id === id ? { ...ord, status } : ord)),
     );
+
+    if (
+      currentRole === "Admin" &&
+      status === "Selesai" &&
+      existingOrder &&
+      existingOrder.status !== "Selesai"
+    ) {
+      void sendAppNotification(
+        "PrintEase Studio",
+        "Pesanan kamu sudah selesai diproses.",
+      );
+    }
   }
 
-  function addVoiceNote(clientId: string, sender: UserRole, uri: string) {
+  async function addVoiceNote(
+    clientId: string,
+    sender: UserRole,
+    uri: string,
+  ) {
     const clientObj = clientAccounts.find((c) => c.id === clientId);
     const senderLabel =
       sender === "Admin"
@@ -395,10 +496,28 @@ export function FotocopyProvider({ children }: { children: React.ReactNode }) {
       uri,
       timeLabel: formatNowTime(),
     };
+
+    try {
+      const { error } = await supabase.from("chat_messages").insert({
+        client_id: clientId,
+        sender,
+        message: "[Voice note]",
+      });
+
+      if (error) {
+        console.log("[Supabase] chat_messages insert failed:", error.message);
+      } else {
+        console.log("[Supabase] chat_messages insert succeeded");
+      }
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      console.log("[Supabase] chat_messages insert failed:", message);
+    }
+
     setVoiceNotes((prev) => [...prev, entry]);
   }
 
-  function addTextChat(clientId: string, sender: UserRole, text: string) {
+  async function addTextChat(clientId: string, sender: UserRole, text: string) {
     const clean = text.trim();
     if (!clean) return;
     const clientObj = clientAccounts.find((c) => c.id === clientId);
@@ -415,6 +534,24 @@ export function FotocopyProvider({ children }: { children: React.ReactNode }) {
       text: clean,
       timeLabel: formatNowTime(),
     };
+
+    try {
+      const { error } = await supabase.from("chat_messages").insert({
+        client_id: clientId,
+        sender,
+        message: clean,
+      });
+
+      if (error) {
+        console.log("[Supabase] chat_messages insert failed:", error.message);
+      } else {
+        console.log("[Supabase] chat_messages insert succeeded");
+      }
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      console.log("[Supabase] chat_messages insert failed:", message);
+    }
+
     setTextChats((prev) => [...prev, msg]);
   }
 
@@ -437,6 +574,8 @@ export function FotocopyProvider({ children }: { children: React.ReactNode }) {
         restockAtkItem,
         orders,
         submitDocumentOrder,
+        deleteOrder,
+        clearAllOrders,
         updateOrderStatus,
         voiceNotes,
         addVoiceNote,

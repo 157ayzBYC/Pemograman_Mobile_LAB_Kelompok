@@ -3,6 +3,10 @@ import * as Device from "expo-device";
 import { AndroidImportance } from "expo-notifications";
 import * as Notifications from "expo-notifications";
 import { Platform } from "react-native";
+import {
+  EXPO_GO_ANDROID_PUSH_MESSAGE,
+  isExpoGoAndroid,
+} from "../utils/notifications";
 
 const CHANNEL_ID = "pesanan-fotocopy-v2";
 
@@ -22,15 +26,28 @@ export async function registerForPushNotificationsAsync(): Promise<NotificationR
     return { token: null, status: "Push notif belum support di web nih" };
   }
 
+  if (isExpoGoAndroid) {
+    return { token: null, status: EXPO_GO_ANDROID_PUSH_MESSAGE };
+  }
+
   if (Platform.OS === "android") {
-    await Notifications.setNotificationChannelAsync(CHANNEL_ID, {
-      name: "Pesanan Fotocopy",
-      importance: AndroidImportance.MAX,
-      vibrationPattern: [0, 250, 250, 250],
-      lightColor: "#38bdf8",
-      enableVibrate: true,
-      sound: "default",
-    });
+    try {
+      await Notifications.setNotificationChannelAsync(CHANNEL_ID, {
+        name: "Pesanan Fotocopy",
+        importance: AndroidImportance.MAX,
+        vibrationPattern: [0, 250, 250, 250],
+        lightColor: "#38bdf8",
+        enableVibrate: true,
+        sound: "default",
+      });
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      console.error("Unable to set the order notification channel:", error);
+      return {
+        token: null,
+        status: `Gagal menyiapkan channel notifikasi: ${message}`,
+      };
+    }
   }
 
   if (!Device.isDevice) {
