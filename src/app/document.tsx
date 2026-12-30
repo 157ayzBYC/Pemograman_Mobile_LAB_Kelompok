@@ -1,18 +1,6 @@
-/*
-==================================================
-TABLE OF CONTENTS
-1.1 IMPORTS SECTION
-1.2 EXPORT DEFAULT FUNCTION
-    2.1 STATE SECTION
-    2.2 FUNCTION SECTION
-    2.3 MAIN RENDER SECTION
-1.3 STYLESHEET SECTION
-==================================================
-*/
 
-// 1.1 IMPORTS SECTION
 import * as DocumentPicker from "expo-document-picker";
-import { useRef, useState } from "react";
+import { useState } from "react";
 import {
   Alert,
   Pressable,
@@ -26,30 +14,23 @@ import { SafeAreaView } from "react-native-safe-area-context";
 
 import { ServiceType, useFotocopy } from "@/context/fotocopy-context";
 
-// 1.2 EXPORT DEFAULT FUNCTION
+
 export default function DocumentScreen() {
   const { submitDocumentOrder, activeClientId, userName } = useFotocopy();
 
-  // 2.1 STATE SECTION
-  // Awalnya ditandai belum ada izin/belum diverifikasi pada sesi akses dokumen ini
+  
   const [hasDocPermission, setHasDocPermission] = useState<boolean>(false);
   const [document, setDocument] =
     useState<DocumentPicker.DocumentPickerAsset | null>(null);
-  const [isPickingDoc, setIsPickingDoc] = useState(false);
-  const pickingDocRef = useRef(false);
   const [serviceType, setServiceType] = useState<ServiceType>("Print");
   const [printNote, setPrintNote] = useState<string>(
     "A4 • Hitam Putih • Jilid Lakban",
   );
 
-  // 2.2 FUNCTION SECTION
+  
   async function requestDocumentAccessAndPick() {
-    if (pickingDocRef.current) return;
-    pickingDocRef.current = true;
-    setIsPickingDoc(true);
-
     try {
-      // Minta konfirmasi/izin akses penyimpanan dokumen sebelum membuka picker
+      
       setHasDocPermission(true);
 
       const result = await DocumentPicker.getDocumentAsync({
@@ -62,23 +43,12 @@ export default function DocumentScreen() {
       }
 
       setDocument(result.assets[0]);
-    } catch (err) {
-      const message = err instanceof Error ? err.message : String(err);
-      if (message.includes("Different document picking in progress")) {
-        Alert.alert(
-          "Pemilih File Masih Aktif",
-          "Tutup pemilih file sebelumnya terlebih dahulu, atau muat ulang aplikasi (Reload) jika masih tersangkut.",
-        );
-      } else {
-        setHasDocPermission(false);
-        Alert.alert(
-          "Izin / Akses Gagal",
-          "Tidak dapat mengakses penyimpanan dokumen pada perangkat.",
-        );
-      }
-    } finally {
-      pickingDocRef.current = false;
-      setIsPickingDoc(false);
+    } catch {
+      setHasDocPermission(false);
+      Alert.alert(
+        "Izin / Akses Gagal",
+        "Tidak dapat mengakses penyimpanan dokumen pada perangkat.",
+      );
     }
   }
 
@@ -122,7 +92,7 @@ export default function DocumentScreen() {
     setDocument(null);
   }
 
-  // 2.3 MAIN RENDER SECTION
+
   return (
     <SafeAreaView style={styles.safeArea} edges={["bottom"]}>
       <ScrollView contentContainerStyle={styles.container}>
@@ -180,19 +150,13 @@ export default function DocumentScreen() {
           ))}
         </View>
 
-        <Pressable
-          style={styles.button}
-          disabled={isPickingDoc}
-          onPress={() => void requestDocumentAccessAndPick()}
-        >
+        <Pressable style={styles.button} onPress={requestDocumentAccessAndPick}>
           <Text style={styles.buttonText}>
-            {isPickingDoc
-              ? "Membuka File..."
-              : !hasDocPermission
-                ? "Minta Izin & Pilih Dokumen"
-                : document
-                  ? "Ganti Dokumen"
-                  : "Pilih Dokumen dari Perangkat"}
+            {!hasDocPermission
+              ? "Minta Izin & Pilih Dokumen"
+              : document
+                ? "Ganti Dokumen"
+                : "Pilih Dokumen dari Perangkat"}
           </Text>
         </Pressable>
 
@@ -246,7 +210,7 @@ export default function DocumentScreen() {
   );
 }
 
-// 1.3 STYLESHEET SECTION
+
 const styles = StyleSheet.create({
   safeArea: { flex: 1, backgroundColor: "#F8FAFC" },
   container: { padding: 20, gap: 12 },
